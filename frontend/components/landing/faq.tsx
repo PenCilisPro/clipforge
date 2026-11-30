@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 
-import { FadeIn } from "@/components/landing/fade-in";
+import { FadeIn, SectionHeading } from "@/components/landing/fade-in";
 import { API_URL } from "@/lib/api";
 import {
   Accordion,
@@ -19,15 +19,15 @@ const DEFAULT_FAQS = [
   },
   {
     q: "How does the AI decide which clips to create?",
-    a: "Your video is transcribed with word-level timestamps, then a GLM-powered model reads the full transcript and scores every candidate moment for hook strength, emotion, self-containment and shareability. Each suggested clip gets a virality score so you can review the reasoning.",
+    a: "Your video is transcribed with word-level timestamps, then a language model reads the full transcript and scores every candidate moment for hook strength, emotion, self-containment and shareability. Each suggested clip gets a virality score so you can review the reasoning.",
   },
   {
     q: "Can I customize the caption style and branding?",
-    a: "Yes. Choose from preset styles (Classic, Karaoke, Bold Pop) with configurable font, color, position and animation — the word highlight defaults to ClipForge orange (#FF5D1C). Pro and Business plans can add a logo watermark to every clip.",
+    a: "Yes. Choose from preset styles (Classic, Karaoke, Bold Pop) with configurable font, color, position and animation. Pro and Business plans can add a logo watermark to every clip.",
   },
   {
     q: "Which platforms can I schedule posts to?",
-    a: "TikTok, Instagram Reels, YouTube Shorts and Facebook Reels. Pick a platform, set a date and time, and ClipForge publishes the clip automatically — captions and hashtags included.",
+    a: "TikTok, Instagram Reels, YouTube Shorts and Facebook Reels. Pick a platform, set a date and time, and ClipForge publishes the clip with its captions and hashtags.",
   },
   {
     q: "Do I need to connect my social media accounts?",
@@ -35,7 +35,7 @@ const DEFAULT_FAQS = [
   },
   {
     q: "Is there a free plan?",
-    a: "Yes — the Free plan includes 60 upload minutes per month, up to 3 clips per video and all core features with a small ClipForge watermark. No credit card required.",
+    a: "Yes. The Free plan includes 60 upload minutes per month, up to 3 clips per video and all core features with a small ClipForge watermark. No credit card required.",
   },
   {
     q: "How long does it take to process a video?",
@@ -43,7 +43,7 @@ const DEFAULT_FAQS = [
   },
   {
     q: "Can I cancel or change my plan anytime?",
-    a: "Absolutely. Upgrade, downgrade or cancel from your billing page at any time. Changes take effect at the next billing cycle and unused credits roll over for 30 days after cancellation.",
+    a: "Yes. Upgrade, downgrade or cancel from your billing page at any time. Changes take effect at the next billing cycle and unused credits roll over for 30 days after cancellation.",
   },
 ];
 
@@ -63,41 +63,38 @@ export function Faq() {
   }, []);
 
   return (
-    <section id="faq" className="bg-muted/40 py-20 md:py-28">
-      <div className="container max-w-3xl">
-        <FadeIn className="text-center">
-          <h2 className="text-3xl font-bold tracking-tight md:text-4xl">
-            Frequently Asked Questions
-          </h2>
-          <p className="mt-3 text-muted-foreground">
-            Everything you need to know about the product and billing.
-          </p>
-        </FadeIn>
+    <section id="faq" className="scroll-mt-16 border-t py-24 md:py-32">
+      <div className="container grid gap-12 lg:grid-cols-[0.8fr_1.2fr] lg:gap-16">
+        <div>
+          <SectionHeading
+            title="Questions"
+            description="About uploads, captions, scheduling and billing."
+          />
+          <FadeIn className="mt-6 text-sm text-muted-foreground">
+            Something else?{" "}
+            <Link
+              href="mailto:support@clipforge.app"
+              className="text-foreground underline decoration-foreground/30 underline-offset-4 transition-colors hover:decoration-foreground"
+            >
+              Email us
+            </Link>
+            . We reply within one business day.
+          </FadeIn>
+        </div>
 
-        <FadeIn delay={0.1} className="mt-10">
-          <Accordion type="single" collapsible className="rounded-xl border bg-card px-6">
+        <FadeIn delay={0.05}>
+          <Accordion type="single" collapsible className="border-t">
             {faqs.map((faq, i) => (
               <AccordionItem key={i} value={`item-${i}`}>
-                <AccordionTrigger className="text-left text-[15px] font-medium">
+                <AccordionTrigger className="py-5 text-left text-[15px] font-medium hover:no-underline">
                   {faq.q}
                 </AccordionTrigger>
-                <AccordionContent className="text-muted-foreground">
+                <AccordionContent className="pr-8 leading-6 text-muted-foreground">
                   {faq.a}
                 </AccordionContent>
               </AccordionItem>
             ))}
           </Accordion>
-        </FadeIn>
-
-        <FadeIn delay={0.15} className="mt-8 text-center text-sm text-muted-foreground">
-          Still have questions?{" "}
-          <Link
-            href="mailto:support@clipforge.app"
-            className="font-medium text-primary-500 hover:underline"
-          >
-            Contact us
-          </Link>{" "}
-          — we reply within one business day.
         </FadeIn>
       </div>
     </section>

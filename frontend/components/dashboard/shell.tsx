@@ -11,15 +11,12 @@ import {
   MessageSquare,
   PlusCircle,
   ShieldCheck,
-  Sparkles,
   Tag,
-  Zap,
 } from "lucide-react";
 
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Logo } from "@/components/logo";
 import { UserMenu } from "@/components/dashboard/user-menu";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { isAdminEmail } from "@/lib/admin";
 import { cn } from "@/lib/utils";
@@ -74,10 +71,10 @@ export function DashboardShell({
     <div className="flex min-h-screen">
       {/* Sidebar */}
       <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r bg-card md:flex">
-        <div className="flex h-16 items-center border-b px-5">
+        <div className="flex h-14 items-center px-5">
           <Logo href="/dashboard" />
         </div>
-        <nav className="flex-1 space-y-1 p-3">
+        <nav className="flex-1 space-y-0.5 px-3 py-2">
           {navItems.map((item) => {
             const active =
               item.href === "/dashboard"
@@ -88,35 +85,34 @@ export function DashboardShell({
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  "flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors",
+                  "flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   active
-                    ? "bg-primary-500/10 text-primary-600 dark:text-primary-400"
-                    : "text-muted-foreground hover:bg-accent hover:text-foreground"
+                    ? "bg-accent text-foreground shadow-[inset_0_0_0_1px_hsl(var(--border))]"
+                    : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
                 )}
               >
-                <item.icon className="h-4 w-4" />
+                <item.icon className="h-4 w-4 shrink-0" strokeWidth={1.75} />
                 {item.label}
-                {active && (
-                  <span className="ml-auto h-4 w-1 rounded-full bg-primary-500" />
-                )}
               </Link>
             );
           })}
         </nav>
-        <div className="border-t p-4">
-          <div className="rounded-lg bg-muted/60 p-3">
-            <div className="flex items-center gap-2 text-sm font-medium">
-              <Zap className="h-4 w-4 text-primary-500" />
-              {profile.creditsRemaining} credits left
+        <div className="p-3">
+          <div className="rounded-xl border p-3">
+            <div className="flex items-baseline justify-between">
+              <span className="text-xs text-muted-foreground">Minutes left</span>
+              <span className="text-xs capitalize text-muted-foreground">
+                {profile.plan}
+              </span>
             </div>
-            <p className="mt-1 text-xs text-muted-foreground">
-              1 credit = 1 minute of video
+            <p className="mt-1 font-mono text-lg tabular-nums text-foreground">
+              {profile.creditsRemaining.toLocaleString("en-US")}
             </p>
-            <Badge variant="secondary" className="mt-2 capitalize">
-              {profile.plan} plan
-            </Badge>
+            <p className="mt-1 text-xs text-muted-foreground">
+              1 credit is 1 minute of video
+            </p>
           </div>
-          <div className="mt-3 flex gap-3 px-1 text-[11px] text-muted-foreground">
+          <div className="mt-3 flex gap-3 px-1 text-xs text-muted-foreground">
             <Link href="/privacy" className="hover:text-foreground">
               Privacy
             </Link>
@@ -132,7 +128,7 @@ export function DashboardShell({
 
       {/* Main */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-40 flex h-16 items-center justify-between border-b bg-background/80 px-4 backdrop-blur-lg md:px-6">
+        <header className="sticky top-0 z-40 flex h-14 items-center justify-between border-b bg-background/90 px-4 backdrop-blur md:px-6">
           <div className="flex items-center gap-2">
             {/* Sidebar (and its logo) is hidden on mobile — keep the brand visible */}
             <Logo href="/dashboard" className="md:hidden" />
@@ -147,7 +143,7 @@ export function DashboardShell({
                     (item.href === "/dashboard"
                       ? pathname === "/dashboard"
                       : pathname.startsWith(item.href))
-                      ? "bg-primary-500/10 text-primary-600 dark:text-primary-400"
+                      ? "bg-accent text-foreground"
                       : "text-muted-foreground"
                   )}
                 >
@@ -155,10 +151,6 @@ export function DashboardShell({
                 </Link>
               ))}
             </nav>
-          </div>
-          <div className="hidden items-center gap-2 text-sm text-muted-foreground md:flex">
-            <Sparkles className="h-4 w-4 text-primary-500" />
-            <span>Welcome back, {user.displayName.split(" ")[0]}</span>
           </div>
           <div className="flex items-center gap-2">
             <Button asChild variant="ghost" size="sm" className="px-2 sm:px-3">
@@ -171,7 +163,7 @@ export function DashboardShell({
             <UserMenu user={user} />
           </div>
         </header>
-        <main className="flex-1 p-4 md:p-6">{children}</main>
+        <main className="mx-auto w-full max-w-[1440px] flex-1 p-4 md:p-8">{children}</main>
       </div>
     </div>
   );

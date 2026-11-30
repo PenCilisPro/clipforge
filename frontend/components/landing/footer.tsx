@@ -41,16 +41,16 @@ const SOCIALS = [
 
 export function Footer() {
   return (
-    <footer className="border-t bg-muted/30">
-      <div className="container py-14">
+    <footer className="border-t">
+      <div className="container py-16">
         <div className="grid gap-10 md:grid-cols-[1.5fr_1fr_1fr_1fr]">
           <div>
             <Logo />
             <p className="mt-3 max-w-xs text-sm text-muted-foreground">
-              Turn long-form videos into viral, caption-ready clips —
-              automatically.
+              Long podcasts, webinars and YouTube videos, cut into captioned
+              vertical clips.
             </p>
-            <div className="mt-5 flex items-center gap-1">
+            <div className="-ml-2 mt-6 flex items-center gap-1">
               {SOCIALS.map((social) => (
                 <a
                   key={social.label}
@@ -66,8 +66,8 @@ export function Footer() {
 
           {COLUMNS.map((column) => (
             <div key={column.title}>
-              <h3 className="text-sm font-semibold">{column.title}</h3>
-              <ul className="mt-4 space-y-2.5">
+              <h3 className="text-sm font-medium">{column.title}</h3>
+              <ul className="mt-4 space-y-3">
                 {column.links.map((link) => (
                   <li key={link.label}>
                     <Link

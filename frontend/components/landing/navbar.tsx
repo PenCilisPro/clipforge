@@ -12,13 +12,13 @@ import { cn } from "@/lib/utils";
 
 const NAV_LINKS = [
   { label: "Features", href: "#features" },
-  { label: "How it Works", href: "#how-it-works" },
+  { label: "How it works", href: "#how-it-works" },
   { label: "Pricing", href: "#pricing" },
   { label: "FAQ", href: "#faq" },
 ];
 
 const OTHER_LINKS = [
-  { label: "Free Upgrade Request", href: "/dashboard/upgrade" },
+  { label: "Request a free upgrade", href: "/dashboard/upgrade" },
 ];
 
 export function Navbar() {
@@ -55,10 +55,10 @@ export function Navbar() {
   return (
     <header
       className={cn(
-        "sticky top-0 z-50 w-full transition-all duration-300",
+        "sticky top-0 z-50 w-full border-b transition-colors duration-200",
         scrolled
-          ? "border-b bg-background/80 shadow-sm backdrop-blur-lg"
-          : "border-b border-transparent bg-transparent"
+          ? "border-border bg-background/90 backdrop-blur"
+          : "border-transparent bg-background"
       )}
     >
       <div className="container flex h-16 items-center justify-between">
@@ -69,7 +69,7 @@ export function Navbar() {
             <a
               key={link.href}
               href={link.href}
-              className="rounded-md px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+              className="rounded-md px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {link.label}
             </a>
@@ -79,21 +79,21 @@ export function Navbar() {
               type="button"
               aria-expanded={othersOpen}
               onClick={() => setOthersOpen((open) => !open)}
-              className="flex items-center gap-1 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+              className="flex items-center gap-1 rounded-md px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               Others
               <ChevronDown
-                className={cn("h-3.5 w-3.5 transition-transform", othersOpen && "rotate-180")}
+                className={cn("h-3.5 w-3.5 transition-transform duration-150", othersOpen && "rotate-180")}
               />
             </button>
             {othersOpen && (
-              <div className="absolute right-0 top-full mt-1 w-56 overflow-hidden rounded-lg border bg-background shadow-lg">
+              <div className="animate-fade-in absolute right-0 top-full mt-1 w-56 overflow-hidden rounded-xl border bg-popover p-1 shadow-[0_8px_24px_rgba(0,0,0,0.08)]">
                 {OTHER_LINKS.map((link) => (
                   <Link
                     key={link.href}
                     href={link.href}
                     onClick={() => setOthersOpen(false)}
-                    className="block px-4 py-2.5 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    className="block rounded-lg px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                   >
                     {link.label}
                   </Link>
@@ -106,16 +106,19 @@ export function Navbar() {
         <div className="flex items-center gap-2">
           <ThemeToggle />
           {signedIn ? (
-            <Button asChild>
-              <Link href="/dashboard">Open Dashboard</Link>
+            <Button asChild size="sm" className="h-9 px-4">
+              <Link href="/dashboard">Open dashboard</Link>
             </Button>
           ) : (
             <>
-              <Button variant="ghost" asChild className="hidden sm:inline-flex">
-                <Link href="/login">Login</Link>
-              </Button>
-              <Button asChild>
-                <Link href="/signup">Get Started Free</Link>
+              <Link
+                href="/login"
+                className="hidden rounded-md px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground sm:inline-flex"
+              >
+                Log in
+              </Link>
+              <Button asChild size="sm" className="h-9 px-4">
+                <Link href="/signup">Start free</Link>
               </Button>
             </>
           )}

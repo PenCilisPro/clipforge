@@ -1,77 +1,55 @@
 "use client";
 
-import { Link2, BrainCircuit, Clapperboard, CalendarClock } from "lucide-react";
-
-import { FadeIn } from "@/components/landing/fade-in";
-import { Card, CardContent } from "@/components/ui/card";
+import { FadeIn, SectionHeading } from "@/components/landing/fade-in";
 
 const STEPS = [
   {
-    icon: Link2,
     step: "01",
-    title: "Paste a link or upload your video",
+    title: "Paste a link or upload",
     description:
-      "Drop in a YouTube, Zoom or podcast URL, or upload an MP4/MOV directly. We fetch the full-length video for you.",
+      "A YouTube, Zoom or podcast URL, or an MP4 or MOV file. ClipForge fetches the full-length video for you.",
   },
   {
-    icon: BrainCircuit,
     step: "02",
-    title: "Our AI finds the best moments",
+    title: "It finds the best moments",
     description:
-      "Word-level transcription feeds a GLM-powered analysis engine (z.ai) that scores every moment for hook strength, emotion and shareability.",
+      "A word-level transcript is scored moment by moment for hook strength, emotion and how well it stands on its own.",
   },
   {
-    icon: Clapperboard,
     step: "03",
-    title: "Get vertical clips with auto-captions",
+    title: "Clips render with captions",
     description:
-      "A cloud render engine builds each clip in 9:16 with animated word-by-word captions, reframed to keep the speaker centered.",
+      "Each moment is reframed to 9:16 with the speaker centered and animated word-by-word captions burned in.",
   },
   {
-    icon: CalendarClock,
     step: "04",
-    title: "Schedule & auto-post",
+    title: "Schedule and publish",
     description:
-      "Queue clips to TikTok, Instagram Reels, YouTube Shorts and Facebook Reels — ClipForge publishes them at the perfect time.",
+      "Queue clips to TikTok, Instagram Reels, YouTube Shorts and Facebook Reels, and ClipForge posts them on time.",
   },
 ];
 
 export function HowItWorks() {
   return (
-    <section id="how-it-works" className="py-20 md:py-28">
+    <section id="how-it-works" className="scroll-mt-16 border-t py-24 md:py-32">
       <div className="container">
-        <FadeIn className="mx-auto max-w-2xl text-center">
-          <h2 className="text-3xl font-bold tracking-tight md:text-4xl">
-            From long video to viral clip in 4 steps
-          </h2>
-          <p className="mt-3 text-muted-foreground">
-            No timeline editing, no software to install. Paste a link and let
-            the pipeline do the rest.
-          </p>
-        </FadeIn>
+        <SectionHeading
+          title="From a link to a scheduled post in four steps"
+          description="No timeline editing and nothing to install. Paste a link and follow the clip through the pipeline."
+        />
 
-        <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-16 grid gap-x-8 gap-y-12 sm:grid-cols-2 lg:grid-cols-4">
           {STEPS.map((step, i) => (
-            <FadeIn key={step.step} delay={i * 0.08}>
-              <Card className="relative h-full overflow-hidden">
-                <span
-                  aria-hidden
-                  className="pointer-events-none absolute -right-2 -top-4 select-none text-7xl font-extrabold text-primary-500/10"
-                >
+            <FadeIn key={step.step} delay={i * 0.05}>
+              <div className="border-t border-foreground/15 pt-6">
+                <span className="font-mono text-xs tabular-nums text-muted-foreground">
                   {step.step}
                 </span>
-                <CardContent className="pt-6">
-                  <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-primary-500/10">
-                    <step.icon className="h-5 w-5 text-primary-500" />
-                  </div>
-                  <h3 className="mt-4 font-semibold leading-snug">
-                    {step.title}
-                  </h3>
-                  <p className="mt-2 text-sm text-muted-foreground">
-                    {step.description}
-                  </p>
-                </CardContent>
-              </Card>
+                <h3 className="mt-4 text-base font-medium">{step.title}</h3>
+                <p className="mt-2 text-sm leading-6 text-muted-foreground">
+                  {step.description}
+                </p>
+              </div>
             </FadeIn>
           ))}
         </div>

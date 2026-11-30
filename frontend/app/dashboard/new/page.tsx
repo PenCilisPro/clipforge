@@ -108,6 +108,19 @@ export default function NewProjectPage() {
   // Caption defaults — applied to every clip this project creates.
   const [captionStyle, setCaptionStyle] = useState<CaptionStyleValue>(DEFAULT_CAPTION_STYLE);
 
+  // A link pasted into the landing page hero survives sign-in via sessionStorage.
+  useEffect(() => {
+    try {
+      const pending = sessionStorage.getItem("cf_pending_url");
+      if (pending) {
+        setUrl(pending);
+        sessionStorage.removeItem("cf_pending_url");
+      }
+    } catch {
+      // storage unavailable
+    }
+  }, []);
+
   useEffect(() => {
     (async () => {
       try {

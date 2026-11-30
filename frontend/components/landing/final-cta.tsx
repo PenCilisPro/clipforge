@@ -8,42 +8,24 @@ import { Button } from "@/components/ui/button";
 
 export function FinalCta() {
   return (
-    <section className="py-20 md:py-28">
+    <section className="border-t py-24 md:py-32">
       <div className="container">
         <FadeIn>
-          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-primary-600 via-primary-500 to-primary-400 px-6 py-16 text-center md:py-20">
-            {/* subtle dot pattern */}
-            <div
-              aria-hidden
-              className="pointer-events-none absolute inset-0 opacity-20"
-              style={{
-                backgroundImage:
-                  "radial-gradient(rgba(255,255,255,0.9) 1px, transparent 1px)",
-                backgroundSize: "22px 22px",
-              }}
-            />
-            <h2 className="relative mx-auto max-w-2xl text-3xl font-extrabold tracking-tight text-white md:text-5xl">
-              Start Creating Viral Clips Today
-            </h2>
-            <p className="relative mx-auto mt-4 max-w-xl text-primary-50">
-              Your next million-view clip is already hiding in your last
-              video. Let ClipForge find it.
-            </p>
-            <div className="relative mt-8">
-              <Button
-                size="xl"
-                asChild
-                className="bg-white text-primary-600 shadow-xl hover:bg-white/90"
-              >
-                <Link href="/signup">
-                  Get Started Free
-                  <ArrowRight />
-                </Link>
-              </Button>
-              <p className="mt-3 text-xs text-primary-100">
-                No credit card required · 60 free minutes every month
+          <div className="flex flex-col gap-8 rounded-2xl border bg-card p-8 md:flex-row md:items-end md:justify-between md:p-12">
+            <div>
+              <h2 className="max-w-xl text-[32px] font-semibold leading-[1.08] tracking-[-0.03em] md:text-[44px]">
+                Start with your last episode
+              </h2>
+              <p className="mt-4 font-mono text-xs text-muted-foreground">
+                60 free minutes every month · no credit card
               </p>
             </div>
+            <Button size="xl" asChild className="self-start md:self-auto">
+              <Link href="/signup">
+                Start free
+                <ArrowRight />
+              </Link>
+            </Button>
           </div>
         </FadeIn>
       </div>
