@@ -133,6 +133,7 @@ export function Pricing() {
       <div className="container">
         <div className="flex flex-col gap-8 md:flex-row md:items-end md:justify-between">
           <SectionHeading
+            eyebrow="Pricing"
             title="Pricing by the minute of video"
             description="Start free. Upgrade when you're posting every week."
           />
@@ -169,14 +170,14 @@ export function Pricing() {
               <Card
                 className={cn(
                   "flex h-full flex-col rounded-2xl",
-                  tier.highlighted && "border-foreground/25"
+                  tier.highlighted && "border-primary ring-1 ring-primary"
                 )}
               >
                 <CardHeader className="space-y-0 p-6 pb-6 md:p-8 md:pb-6">
                   <div className="flex items-baseline justify-between gap-4">
-                    <h3 className="text-base font-medium">{tier.name}</h3>
+                    <h3 className="text-lg font-semibold">{tier.name}</h3>
                     {tier.highlighted && (
-                      <span className="text-xs text-muted-foreground">
+                      <span className="rounded-full bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground">
                         Most popular
                       </span>
                     )}
@@ -185,14 +186,14 @@ export function Pricing() {
                     {tier.tagline}
                   </p>
                   <div className="mt-8 flex items-baseline gap-2">
-                    <span className="text-[40px] font-medium leading-none tracking-[-0.02em] tabular-nums">
+                    <span className="text-[44px] font-bold leading-none tracking-[-0.02em] tabular-nums">
                       ${annual ? tier.annual : tier.monthly}
                     </span>
                     <span className="text-sm text-muted-foreground">
                       / month{annual && tier.monthly > 0 ? ", billed yearly" : ""}
                     </span>
                   </div>
-                  <p className="mt-4 font-mono text-xs text-muted-foreground">
+                  <p className="mt-4 font-mono text-xs text-primary">
                     {tier.credits}
                   </p>
                 </CardHeader>
@@ -203,7 +204,7 @@ export function Pricing() {
                         <Check
                           className={cn(
                             "mt-0.5 h-4 w-4 shrink-0",
-                            tier.highlighted ? "text-primary" : "text-muted-foreground"
+                            "text-primary"
                           )}
                           strokeWidth={1.5}
                         />

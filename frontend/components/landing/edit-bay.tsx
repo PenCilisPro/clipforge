@@ -116,11 +116,13 @@ export function ClipFrame({
   className,
   captionClassName,
   width = 360,
+  style,
 }: {
   moment: Moment;
   className?: string;
   captionClassName?: string;
   width?: number;
+  style?: React.CSSProperties;
 }) {
   return (
     <div
@@ -128,6 +130,7 @@ export function ClipFrame({
         "relative aspect-[9/16] overflow-hidden rounded-xl bg-[#1a1a1c]",
         className
       )}
+      style={style}
     >
       <img
         src={stock(moment.image, width, Math.round((width * 16) / 9), moment.crop)}
@@ -136,7 +139,7 @@ export function ClipFrame({
         className="absolute inset-0 h-full w-full object-cover"
       />
       <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/70 to-transparent" />
-      <span className="absolute left-2 top-2 rounded-md bg-black/60 px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-white backdrop-blur-sm">
+      <span className="absolute left-2 top-2 rounded-md bg-primary px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums text-white">
         {moment.score}
       </span>
       <Caption

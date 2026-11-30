@@ -4,28 +4,59 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 
 import { FadeIn } from "@/components/landing/fade-in";
-import { Button } from "@/components/ui/button";
+import { ClipFrame, MOMENTS } from "@/components/landing/edit-bay";
 
 export function FinalCta() {
   return (
-    <section className="border-t py-24 md:py-32">
+    <section className="py-24 md:py-32">
       <div className="container">
         <FadeIn>
-          <div className="flex flex-col gap-8 rounded-2xl border bg-card p-8 md:flex-row md:items-end md:justify-between md:p-12">
-            <div>
-              <h2 className="max-w-xl text-[32px] font-semibold leading-[1.08] tracking-[-0.03em] md:text-[44px]">
-                Start with your last episode
-              </h2>
-              <p className="mt-4 font-mono text-xs text-muted-foreground">
-                60 free minutes every month · no credit card
-              </p>
+          <div className="relative overflow-hidden rounded-[32px] bg-primary px-8 py-14 text-white md:px-16 md:py-20">
+            {/* a slight tone shift inside the orange, for depth */}
+            <div
+              aria-hidden
+              className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_120%_at_100%_0%,rgba(255,255,255,0.18),transparent_55%)]"
+            />
+            <div className="relative grid items-center gap-12 lg:grid-cols-[1.1fr_1fr]">
+              <div>
+                <h2 className="max-w-xl text-[36px] font-bold leading-[1.05] tracking-[-0.03em] md:text-[56px]">
+                  Your next clip is already in your last episode
+                </h2>
+                <p className="mt-5 max-w-md text-lg leading-8 text-white/85">
+                  Paste a link and get captioned vertical clips back, ready to
+                  post.
+                </p>
+                <div className="mt-8 flex flex-wrap items-center gap-4">
+                  <Link
+                    href="/signup"
+                    className="inline-flex h-12 items-center gap-2 rounded-full bg-white px-6 text-[15px] font-semibold text-[#1a1a1a] transition-[background-color,transform] duration-150 hover:bg-white/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-primary active:scale-[0.98]"
+                  >
+                    Start free
+                    <ArrowRight className="h-4 w-4" />
+                  </Link>
+                  <span className="text-sm text-white/80">
+                    60 free minutes every month · no credit card
+                  </span>
+                </div>
+              </div>
+
+              <div className="relative hidden h-[340px] lg:block">
+                {MOMENTS.map((m, i) => (
+                  <ClipFrame
+                    key={m.n}
+                    moment={m}
+                    width={300}
+                    className="absolute top-1/2 h-[300px] w-auto rounded-2xl border-4 border-white/20 shadow-[0_24px_48px_-12px_rgba(0,0,0,0.45)]"
+                    captionClassName="text-[18px]"
+                    style={{
+                      left: `${8 + i * 26}%`,
+                      transform: `translateY(-50%) rotate(${(i - 1) * 6}deg)`,
+                      zIndex: i === 1 ? 2 : 1,
+                    }}
+                  />
+                ))}
+              </div>
             </div>
-            <Button size="xl" asChild className="self-start md:self-auto">
-              <Link href="/signup">
-                Start free
-                <ArrowRight />
-              </Link>
-            </Button>
           </div>
         </FadeIn>
       </div>

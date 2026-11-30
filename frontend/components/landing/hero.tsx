@@ -52,20 +52,25 @@ export function Hero() {
 
   return (
     <section className="relative overflow-hidden pb-24 pt-20 md:pb-32 md:pt-28">
+      {/* warm light from above, in the brand orange */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute left-1/2 top-[-260px] -z-10 h-[640px] w-[1100px] -translate-x-1/2 rounded-full bg-primary/[0.14] blur-[120px]"
+      />
       <div className="container">
         <div className="mx-auto flex max-w-5xl flex-col items-center text-center">
           <motion.h1
             {...enter(0)}
-            className="text-[44px] font-semibold leading-[1.02] tracking-[-0.035em] sm:text-[60px] lg:text-[72px]"
+            className="text-[44px] font-bold leading-[1.02] tracking-[-0.035em] sm:text-[64px] lg:text-[80px]"
           >
             Long videos in.
             <br />
-            <span className="text-muted-foreground">Ready-to-post clips out.</span>
+            <span className="text-primary">Ready-to-post clips out.</span>
           </motion.h1>
 
           <motion.p
             {...enter(0.05)}
-            className="mt-6 max-w-xl text-lg leading-7 text-muted-foreground"
+            className="mt-6 max-w-2xl text-lg leading-8 text-muted-foreground md:text-xl"
           >
             Paste a podcast, webinar or YouTube link. ClipForge picks the best
             moments, reframes them to 9:16, adds word-by-word captions and
@@ -75,7 +80,7 @@ export function Hero() {
           <motion.form
             {...enter(0.1)}
             onSubmit={onSubmit}
-            className="mt-10 flex w-full max-w-xl items-center gap-2 rounded-full border bg-card p-1.5 pl-5 shadow-[0_8px_32px_-12px_rgba(0,0,0,0.25)] transition-colors focus-within:border-foreground/30"
+            className="mt-10 flex w-full max-w-2xl items-center gap-2 rounded-full border bg-card p-2 pl-6 shadow-[0_16px_48px_-16px_rgba(0,0,0,0.5)] transition-colors focus-within:border-primary/60"
           >
             <Link2 className="h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
             <label htmlFor="hero-url" className="sr-only">
@@ -88,11 +93,11 @@ export function Hero() {
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               placeholder="Paste a YouTube link"
-              className="h-11 min-w-0 flex-1 bg-transparent text-[15px] text-foreground outline-none placeholder:text-muted-foreground"
+              className="h-12 min-w-0 flex-1 bg-transparent text-base text-foreground outline-none placeholder:text-muted-foreground"
             />
             <button
               type="submit"
-              className="h-11 shrink-0 rounded-full bg-foreground px-5 text-sm font-medium text-background transition-[opacity,transform] duration-150 hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:scale-[0.98]"
+              className="h-12 shrink-0 rounded-full bg-primary px-6 text-[15px] font-semibold text-primary-foreground transition-[background-color,transform] duration-150 hover:bg-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:scale-[0.98]"
             >
               Get free clips
             </button>
@@ -127,7 +132,7 @@ export function Hero() {
                 animate: { opacity: 1, y: 0 },
                 transition: { duration: 0.7, delay: 0.2, ease: EASE },
               })}
-          className="mx-auto mt-16 max-w-6xl md:mt-20"
+          className="mx-auto mt-16 max-w-[1200px] md:mt-20"
         >
           <EditBay />
         </motion.div>

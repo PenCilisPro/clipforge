@@ -12,6 +12,9 @@ export const STOCK = {
   duo: "1559523161-0fc0d8b38a7a",
   standing: "1638389746457-ac5ff8228bec",
   laugh: "1593697909683-bccb1b9e68a4",
+  streamer: "1542751371-adc38448a05e",
+  educator: "1713946598377-891884fa90de",
+  editing: "1614963326505-843868e1d83a",
 } as const;
 
 export type StockKey = keyof typeof STOCK;

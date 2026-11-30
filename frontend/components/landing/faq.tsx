@@ -67,7 +67,8 @@ export function Faq() {
       <div className="container grid gap-12 lg:grid-cols-[0.8fr_1.2fr] lg:gap-16">
         <div>
           <SectionHeading
-            title="Questions"
+            eyebrow="FAQ"
+            title="Questions, answered"
             description="About uploads, captions, scheduling and billing."
           />
           <FadeIn className="mt-6 text-sm text-muted-foreground">

@@ -21,7 +21,7 @@ export interface OnboardingStep {
   done: boolean;
 }
 
-const BRAND_COLORS = ["#FF5D1C", "#FF8A50", "#FFB37E", "#FFC9A3"];
+const BRAND_COLORS = ["#FF7029", "#FF8A50", "#FFB37E", "#FFC9A3"];
 
 function fireConfetti() {
   const end = Date.now() + 1200;

@@ -24,6 +24,8 @@ export function DemoPreview() {
     <section id="demo" className="scroll-mt-16 border-t py-24 md:py-32">
       <div className="container">
         <SectionHeading
+          center
+          eyebrow="Before and after"
           title="The same minute, before and after"
           description="Raw landscape footage on the left. The vertical clip ClipForge cut from it on the right."
         />

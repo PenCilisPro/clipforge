@@ -24,12 +24,12 @@ function MediaCard({
     <FadeIn className={cn("h-full", className)}>
       <div className="flex h-full flex-col overflow-hidden rounded-3xl border bg-card">
         <div className="p-6 md:p-8">
-          <h3 className="text-lg font-medium">{title}</h3>
-          <p className="mt-2 max-w-md text-sm leading-6 text-muted-foreground">
+          <h3 className="text-xl font-semibold">{title}</h3>
+          <p className="mt-2 max-w-md text-[15px] leading-6 text-muted-foreground">
             {description}
           </p>
         </div>
-        <div className="relative mt-auto min-h-[280px] flex-1 overflow-hidden bg-[#111113]">
+        <div className="relative mt-auto min-h-[320px] flex-1 overflow-hidden bg-[#111113]">
           {children}
         </div>
       </div>
@@ -191,6 +191,8 @@ export function FeaturesGrid() {
     <section id="features" className="scroll-mt-16 border-t py-24 md:py-32">
       <div className="container">
         <SectionHeading
+          center
+          eyebrow="Features"
           title="Everything between the upload and the post"
           description="One pipeline from raw footage to scheduled posts, built for podcasters, streamers and content teams."
         />
@@ -226,9 +228,9 @@ export function FeaturesGrid() {
           {SMALL.map((f) => (
             <FadeIn key={f.title}>
               <div className="flex h-full gap-4 rounded-3xl border bg-card p-6 md:p-8">
-                <f.icon className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" strokeWidth={1.5} />
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary"><f.icon className="h-5 w-5" strokeWidth={2} /></span>
                 <div>
-                  <h3 className="text-base font-medium">{f.title}</h3>
+                  <h3 className="text-lg font-semibold">{f.title}</h3>
                   <p className="mt-2 text-sm leading-6 text-muted-foreground">
                     {f.description}
                   </p>

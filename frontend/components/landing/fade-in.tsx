@@ -29,23 +29,34 @@ export function FadeIn({
   );
 }
 
-/** Shared section heading: left aligned, quiet, sized for hierarchy. */
+/** Shared section heading: orange label, bold title, supporting line. */
 export function SectionHeading({
+  eyebrow,
   title,
   description,
   className,
+  center = false,
 }: {
+  eyebrow?: string;
   title: string;
   description?: string;
   className?: string;
+  center?: boolean;
 }) {
   return (
-    <FadeIn className={className}>
-      <h2 className="max-w-2xl text-[32px] font-semibold leading-[1.08] tracking-[-0.03em] md:text-[44px]">
+    <FadeIn className={center ? `mx-auto max-w-3xl text-center ${className ?? ""}` : className}>
+      {eyebrow && (
+        <p className="text-sm font-semibold text-primary">{eyebrow}</p>
+      )}
+      <h2
+        className={`${eyebrow ? "mt-3 " : ""}${center ? "mx-auto " : ""}max-w-3xl text-[34px] font-bold leading-[1.08] tracking-[-0.03em] md:text-[48px]`}
+      >
         {title}
       </h2>
       {description && (
-        <p className="mt-4 max-w-xl text-base leading-7 text-muted-foreground">
+        <p
+          className={`mt-5 ${center ? "mx-auto " : ""}max-w-2xl text-lg leading-8 text-muted-foreground`}
+        >
           {description}
         </p>
       )}
