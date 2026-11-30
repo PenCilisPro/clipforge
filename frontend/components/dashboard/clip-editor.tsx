@@ -3,9 +3,12 @@
 /**
  * Full-screen clip editor (StreamPal-style dark workspace).
  *
- * Layout: top bar (name + Render & save) · video preview with safe zones and
- * a live karaoke caption overlay · right panel with Frame / Text / Music /
- * Brand tabs · toolbar + trim timeline at the bottom.
+ * Layout (Opus Clip / CapCut-style): top bar (name · output format pill ·
+ * undo/redo · Export) · left transcript panel (click a line to seek, edit
+ * text inline) · center stage with safe zones and a live karaoke caption
+ * overlay · inspector for the active tool · vertical tool rail (Captions /
+ * Frame / Music / Brand) · edit toolbar + multi-track timeline (text,
+ * captions, video) at the bottom.
  *
  * "Render & save" POSTs the same /api/clips/:id/edit payload the pipeline
  * already accepts, extended with caption position/size, output aspect,
@@ -46,6 +49,14 @@ import {
   ZoomIn,
   ZoomOut,
   Music as MusicIcon,
+  AlignLeft,
+  Captions,
+  Copy,
+  Crop,
+  Download,
+  Palette,
+  Plus,
+  Wand2,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -207,6 +218,49 @@ function CollapsibleSection({ title, children }: { title: string; children: Reac
       </button>
       {open && <div className="space-y-5 pt-1">{children}</div>}
     </div>
+  );
+}
+
+/** Editor tools — one entry per inspector panel, shown in the vertical rail. */
+const TOOL_TABS: { key: Tab; label: string; title: string; hint: string; icon: typeof TypeIcon }[] = [
+  { key: "text", label: "Captions", title: "Captions & text", hint: "Style, position, overlays", icon: Captions },
+  { key: "frame", label: "Frame", title: "Frame & adjust", hint: "Fit, zoom, color", icon: Crop },
+  { key: "music", label: "Music", title: "Music", hint: "Background tracks", icon: MusicIcon },
+  { key: "brand", label: "Brand", title: "Brand kit", hint: "Stroke, shadow, look", icon: Palette },
+];
+
+/** Compact icon button for the bottom edit toolbar (CapCut-style). */
+function ToolbarButton({
+  label,
+  shortcut,
+  onClick,
+  disabled,
+  active,
+  className,
+  children,
+}: {
+  label: string;
+  shortcut?: string;
+  onClick: () => void;
+  disabled?: boolean;
+  active?: boolean;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={label}
+      title={shortcut ? `${label} (${shortcut})` : label}
+      className={cn(
+        "flex h-8 w-8 items-center justify-center rounded-lg transition-colors disabled:pointer-events-none disabled:opacity-35",
+        active ? "bg-primary-500/15 text-primary-300" : "text-zinc-300 hover:bg-white/[0.07] hover:text-white",
+        className
+      )}
+    >
+      {children}
+    </button>
   );
 }
 
@@ -419,6 +473,8 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
 
   // UI state
   const [tab, setTab] = useState<Tab>("text");
+  const [transcriptQuery, setTranscriptQuery] = useState("");
+  const transcriptListRef = useRef<HTMLDivElement | null>(null);
   const [safeZones, setSafeZones] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
@@ -1058,6 +1114,12 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
     video.currentTime = skipOutOfCut(startTime);
   }
 
+  /** Switch inspector tool; the music catalog loads lazily on first open. */
+  function selectTab(key: Tab) {
+    setTab(key);
+    if (key === "music" && musicTracks === null) void loadMusicCatalog(musicTabMood);
+  }
+
   function toggleFullscreen() {
     if (document.fullscreenElement) {
       void document.exitFullscreen();
@@ -1391,6 +1453,15 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
     const t = clipTime;
     return cues.find((c) => t >= c.start - 0.05 && t <= c.end + 0.05) ?? null;
   }, [cues, clipTime]);
+  // Keep the transcript row under the playhead in view (while not typing).
+  useEffect(() => {
+    const list = transcriptListRef.current;
+    if (!list || !activeCue) return;
+    if (list.contains(document.activeElement)) return;
+    const row = list.querySelector<HTMLElement>(`[data-cue-id="${activeCue.id}"]`);
+    row?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [activeCue]);
+
   // Words-per-screen display cues (see regroupCuesForDisplay) — only the
   // live caption overlay uses these; the caption editor keeps the original
   // lines so text edits stay per-line.
@@ -1465,14 +1536,14 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
     : "clip.mp4";
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-[#0b0b0f] text-zinc-100">
-      {/* ---------- Top bar ---------- */}
-      <header className="flex items-center justify-between gap-4 border-b border-white/[0.06] bg-gradient-to-b from-white/[0.045] to-transparent px-5 pb-3 pt-4">
-        <div className="flex min-w-0 items-start gap-2">
+    <div className="flex h-screen flex-col overflow-hidden bg-[#0a0a0a] text-zinc-100">
+      {/* ---------- Top bar (Opus-style: identity · format · actions) ---------- */}
+      <header className="relative flex h-14 shrink-0 items-center justify-between gap-3 border-b border-white/[0.06] bg-[#0f0f10] px-3 sm:px-4">
+        <div className="flex min-w-0 items-center gap-2">
           <Link
             href={`/dashboard/projects/${projectId}`}
             aria-label="Back to project"
-            className="mt-1 rounded-md p-1 text-zinc-400 hover:bg-white/10 hover:text-white"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-white/[0.07] hover:text-white"
           >
             <ChevronLeft className="h-5 w-5" />
           </Link>
@@ -1483,60 +1554,230 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
                 nameDirtyRef.current = true;
                 setName(e.target.value);
               }}
-              placeholder="Name this clip (used as the file name)"
-              className="w-72 max-w-full rounded-md border-b border-transparent bg-transparent px-1 py-0.5 text-[15px] font-medium text-zinc-100 outline-none transition-colors placeholder:text-zinc-500 hover:border-white/10 focus:border-primary-500/50 focus:bg-white/[0.03]"
+              placeholder="Untitled clip"
+              aria-label="Clip name"
+              className="w-56 max-w-full truncate rounded-md bg-transparent px-1.5 py-0.5 text-sm font-semibold text-zinc-100 outline-none transition-colors placeholder:text-zinc-500 hover:bg-white/[0.04] focus:bg-white/[0.06] sm:w-72"
             />
-            <div className="mt-0.5 flex items-center gap-1.5 text-xs text-zinc-500">
-              <span className="max-w-56 truncate">{sourceName}</span>
-              <span>·</span>
-              <span>
-                {dims.w} × {dims.h}
-              </span>
-              <span>·</span>
-              <span>{formatShort(clipDuration)}</span>
-              <span>·</span>
-              <Link
-                href={`/dashboard/projects/${projectId}`}
-                className="text-primary-400 hover:text-primary-300"
-              >
-                Replace
-              </Link>
+            <div className="flex items-center gap-1.5 px-1.5 text-[11px] text-zinc-500">
+              <span className="max-w-40 truncate">{sourceName}</span>
+              <span className="text-zinc-700">•</span>
+              <span className="tabular-nums">{formatShort(clipDuration)}</span>
+              {clip.status === "queued" && !saving && (
+                <>
+                  <span className="text-zinc-700">•</span>
+                  <span className="flex items-center gap-1 text-primary-300">
+                    <Loader2 className="h-3 w-3 animate-spin" /> Rendering
+                  </span>
+                </>
+              )}
             </div>
           </div>
         </div>
-        <div className="flex items-center gap-3">
-          {clip.status === "queued" && !saving && (
-            <span className="hidden items-center gap-1.5 text-xs text-primary-300 sm:flex">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" /> Rendering…
-            </span>
-          )}
+
+        {/* Output format — centered segmented pill */}
+        <div className="absolute left-1/2 hidden -translate-x-1/2 items-center rounded-full border border-white/[0.07] bg-white/[0.03] p-1 md:flex">
+          {(["9:16", "1:1", "16:9"] as const).map((r) => (
+            <button
+              key={r}
+              onClick={() => {
+                pushHistory();
+                setAspect(r);
+              }}
+              className={cn(
+                "flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors",
+                aspect === r ? "bg-white text-black" : "text-zinc-400 hover:text-white"
+              )}
+            >
+              <span
+                className={cn(
+                  "inline-block rounded-[2px] border-[1.5px] border-current",
+                  r === "9:16" ? "h-3 w-[7px]" : r === "16:9" ? "h-[7px] w-3" : "h-2.5 w-2.5"
+                )}
+              />
+              {r}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-1.5">
           <button
-            onClick={() => void save()}
-            disabled={saving}
-            className="rounded-full bg-gradient-to-r from-[#ff7029] to-[#ff8a3d] px-5 py-2 text-sm font-semibold text-white shadow-lg shadow-primary-500/25 transition-all hover:shadow-primary-500/40 hover:brightness-110 disabled:opacity-60"
+            onClick={undo}
+            disabled={historyLen.past === 0}
+            aria-label="Undo"
+            title="Undo (⌘Z)"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-300 transition-colors hover:bg-white/[0.07] hover:text-white disabled:pointer-events-none disabled:opacity-35"
           >
-            {saving ? "Saving…" : "Render & save"}
+            <Undo2 className="h-4 w-4" />
+          </button>
+          <button
+            onClick={redo}
+            disabled={historyLen.future === 0}
+            aria-label="Redo"
+            title="Redo (⌘⇧Z)"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-300 transition-colors hover:bg-white/[0.07] hover:text-white disabled:pointer-events-none disabled:opacity-35"
+          >
+            <Redo2 className="h-4 w-4" />
           </button>
           <button
             onClick={toggleFullscreen}
             aria-label="Toggle fullscreen"
-            className="rounded-full border border-white/10 bg-white/[0.04] p-2 text-zinc-300 backdrop-blur transition-colors hover:bg-white/10 hover:text-white"
+            title="Fullscreen"
+            className="hidden h-8 w-8 items-center justify-center rounded-lg text-zinc-300 transition-colors hover:bg-white/[0.07] hover:text-white sm:flex"
           >
             {fullscreen ? <Minimize className="h-4 w-4" /> : <Maximize className="h-4 w-4" />}
+          </button>
+          <span className="mx-1 hidden h-5 w-px bg-white/10 sm:block" />
+          <button
+            onClick={() => void save()}
+            disabled={saving}
+            className="flex items-center gap-2 rounded-lg bg-primary-500 px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-primary-500/20 transition-all hover:brightness-110 disabled:opacity-60"
+          >
+            {saving ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Download className="h-4 w-4" />
+            )}
+            {saving ? "Saving…" : "Export"}
           </button>
         </div>
       </header>
 
 
-      {/* ---------- Main: preview + right panel (stacks on mobile) ---------- */}
+      {/* ---------- Main: transcript · stage · inspector · tool rail ---------- */}
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+        {/* Transcript (Opus-style: edit the video by editing its words) */}
+        <aside className="hidden w-[300px] shrink-0 flex-col border-r border-white/[0.06] bg-[#111112] lg:flex xl:w-[340px]">
+          <div className="flex items-center justify-between border-b border-white/[0.06] px-4 py-3">
+            <div className="flex items-center gap-2">
+              <AlignLeft className="h-4 w-4 text-zinc-400" />
+              <h2 className="text-sm font-semibold">Transcript</h2>
+              <span className="rounded-full bg-white/[0.06] px-1.5 py-px text-[10px] tabular-nums text-zinc-400">
+                {cues.length}
+              </span>
+            </div>
+            <div className="flex items-center gap-1">
+              <button
+                onClick={() => {
+                  pushHistory();
+                  autoFillCaptions();
+                }}
+                title="Rebuild captions from the transcript"
+                className="flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-zinc-300 transition-colors hover:bg-white/[0.07] hover:text-white"
+              >
+                <Wand2 className="h-3.5 w-3.5" /> Auto
+              </button>
+              <button
+                onClick={addCaptionHere}
+                title="Add a caption line at the playhead"
+                aria-label="Add caption line"
+                className="flex h-7 w-7 items-center justify-center rounded-md text-zinc-300 transition-colors hover:bg-white/[0.07] hover:text-white"
+              >
+                <Plus className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+          <div className="relative border-b border-white/[0.06] px-3 py-2">
+            <Search className="pointer-events-none absolute left-5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+            <input
+              value={transcriptQuery}
+              onChange={(e) => setTranscriptQuery(e.target.value)}
+              placeholder="Search transcript"
+              className="w-full rounded-lg border border-white/[0.06] bg-white/[0.03] py-1.5 pl-8 pr-2 text-xs outline-none placeholder:text-zinc-600 focus:border-primary-500/50"
+            />
+          </div>
+          <div ref={transcriptListRef} className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+            {cues.length === 0 ? (
+              <div className="flex flex-col items-center gap-3 px-6 py-12 text-center">
+                <AlignLeft className="h-6 w-6 text-zinc-600" />
+                <p className="text-xs leading-relaxed text-zinc-500">
+                  No caption lines yet. Pull them from the transcript or add one at the playhead.
+                </p>
+                <button
+                  onClick={() => {
+                    pushHistory();
+                    autoFillCaptions();
+                  }}
+                  className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-black hover:bg-zinc-200"
+                >
+                  Generate from transcript
+                </button>
+              </div>
+            ) : (
+              cues
+                .filter((c) =>
+                  transcriptQuery.trim()
+                    ? c.text.toLowerCase().includes(transcriptQuery.trim().toLowerCase())
+                    : true
+                )
+                .map((c) => {
+                  const active = activeCue?.id === c.id;
+                  return (
+                    <div
+                      key={c.id}
+                      data-cue-id={c.id}
+                      onClick={() => scrub(startTime + c.start + 0.01)}
+                      className={cn(
+                        "group relative mb-0.5 flex cursor-pointer gap-3 rounded-lg px-2.5 py-2 transition-colors",
+                        active ? "bg-primary-500/[0.12]" : "hover:bg-white/[0.04]"
+                      )}
+                    >
+                      {active && (
+                        <span className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-primary-500" />
+                      )}
+                      <span
+                        className={cn(
+                          "w-9 shrink-0 pt-[3px] text-[10px] tabular-nums",
+                          active ? "text-primary-300" : "text-zinc-500"
+                        )}
+                      >
+                        {formatClock(c.start)}
+                      </span>
+                      <textarea
+                        value={c.text}
+                        rows={1}
+                        onFocus={pushHistory}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) => {
+                          const text = e.target.value.slice(0, 120);
+                          setCues((prev) => prev.map((x) => (x.id === c.id ? { ...x, text } : x)));
+                          setResetSrt(false);
+                        }}
+                        placeholder="Empty line"
+                        className={cn(
+                          "min-w-0 flex-1 resize-none overflow-hidden bg-transparent text-[13px] leading-5 outline-none [field-sizing:content] placeholder:text-zinc-600",
+                          active ? "text-white" : "text-zinc-300"
+                        )}
+                      />
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          pushHistory();
+                          setCues((prev) => prev.filter((x) => x.id !== c.id));
+                          setResetSrt(false);
+                        }}
+                        aria-label="Delete line"
+                        title="Delete line"
+                        className="h-6 w-6 shrink-0 items-center justify-center rounded-md text-zinc-500 opacity-0 transition-opacity hover:bg-white/10 hover:text-red-400 group-hover:opacity-100 flex"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  );
+                })
+            )}
+          </div>
+        </aside>
+
         {/* Preview */}
-        <section className="flex min-h-0 min-w-0 flex-1 flex-col px-3 sm:px-5">
-          <div className="flex items-center justify-between pb-2 text-xs text-zinc-400">
-            <span className="tabular-nums">
-              {aspect} · {dims.w} × {dims.h}
+        <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-[#0a0a0a] bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.035)_1px,transparent_1px)] [background-size:22px_22px] px-3 sm:px-6">
+          <div className="hidden items-center justify-between py-2.5 text-[11px] text-zinc-500 sm:flex">
+            <span className="flex items-center gap-2 tabular-nums">
+              <span className="rounded-md border border-white/[0.07] bg-black/40 px-2 py-0.5 font-medium text-zinc-300">
+                {aspect}
+              </span>
+              {dims.w} × {dims.h}
             </span>
-            <label className="flex cursor-pointer items-center gap-2">
+            <label className="flex cursor-pointer items-center gap-2 rounded-md border border-white/[0.07] bg-black/40 px-2 py-1">
               <span>Safe zones</span>
               <Info className="h-3.5 w-3.5 text-zinc-500" aria-hidden />
               <button
@@ -1879,110 +2120,31 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
           </div>
 
 
-          {/* Transport */}
-          <div className="flex items-center justify-center gap-3 py-3">
-            <button
-              onClick={() => stepFrame(-1)}
-              aria-label="Previous frame"
-              className="rounded-full bg-white/[0.04] p-2 text-zinc-300 ring-1 ring-white/[0.06] transition-colors hover:bg-white/10 hover:text-white"
-            >
-              <SkipBack className="h-4 w-4" />
-            </button>
-            <button
-              onClick={restart}
-              aria-label="Restart"
-              className="rounded-full bg-white/[0.04] p-2 text-zinc-300 ring-1 ring-white/[0.06] transition-colors hover:bg-white/10 hover:text-white"
-            >
-              <RotateCcw className="h-4 w-4" />
-            </button>
-            <button
-              onClick={togglePlay}
-              aria-label={playing ? "Pause" : "Play"}
-              className="flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br from-[#ff6a2b] to-[#ff8a3d] text-white shadow-lg shadow-primary-500/30 transition-all hover:shadow-primary-500/50 hover:brightness-110"
-            >
-              {playing ? <Pause className="h-5 w-5" /> : <Play className="ml-0.5 h-5 w-5" />}
-            </button>
-            <button
-              onClick={() => stepFrame(1)}
-              aria-label="Next frame"
-              className="rounded-full bg-white/[0.04] p-2 text-zinc-300 ring-1 ring-white/[0.06] transition-colors hover:bg-white/10 hover:text-white"
-            >
-              <SkipForward className="h-4 w-4" />
-            </button>
-            <span className="ml-2 rounded-full border border-white/[0.06] bg-white/[0.03] px-3 py-1 text-xs tabular-nums text-zinc-300">
-              {formatClock(clipTime)} / {formatClock(clipDuration)}
-            </span>
-            <div className="ml-3 flex items-center gap-2">
-              <button
-                onClick={() => setMuted((v) => !v)}
-                aria-label={muted ? "Unmute" : "Mute"}
-                className="text-zinc-300 hover:text-white"
-              >
-                {muted || volume === 0 ? (
-                  <VolumeX className="h-4 w-4" />
-                ) : (
-                  <Volume2 className="h-4 w-4" />
-                )}
-              </button>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={muted ? 0 : volume}
-                onChange={(e) => {
-                  setVolume(Number(e.target.value));
-                  setMuted(Number(e.target.value) === 0);
-                }}
-                className="h-1 w-24 accent-primary-500"
-                aria-label="Volume"
-              />
-            </div>
-          </div>
+          <div className="h-2 shrink-0 sm:h-4" />
         </section>
 
 
-        {/* ---------- Right panel ---------- */}
-        <aside className="flex max-h-[46vh] w-full shrink-0 flex-col overflow-hidden border-t border-white/[0.07] bg-gradient-to-b from-[#17171b] to-[#121215] md:max-h-none md:w-[380px] md:border-l md:border-t-0">
-          <div className="flex items-center gap-1 border-b border-white/[0.07] px-3 py-2.5">
-            {(
-              [
-                { key: "frame", label: "Frame", icon: FrameIcon },
-                { key: "text", label: "Text", icon: TypeIcon },
-                { key: "music", label: "Music", icon: MusicIcon },
-              ] as const
-            ).map(({ key, label, icon: Icon }) => (
+        {/* ---------- Inspector (properties of the active tool) ---------- */}
+        <aside className="flex max-h-[34vh] w-full shrink-0 flex-col overflow-hidden border-t border-white/[0.06] bg-[#111112] md:max-h-none md:w-[340px] md:border-l md:border-t-0">
+          <div className="flex items-center justify-between border-b border-white/[0.06] px-4 py-3">
+            <h2 className="text-sm font-semibold">{TOOL_TABS.find((t) => t.key === tab)?.title}</h2>
+            <span className="text-[11px] text-zinc-500">{TOOL_TABS.find((t) => t.key === tab)?.hint}</span>
+          </div>
+          {/* Mobile: horizontal tool switcher (the vertical rail is md+) */}
+          <div className="flex gap-1 overflow-x-auto border-b border-white/[0.06] px-2 py-1.5 md:hidden">
+            {TOOL_TABS.map(({ key, label, icon: Icon }) => (
               <button
                 key={key}
-                onClick={() => {
-                  setTab(key);
-                  if (key === "music" && musicTracks === null) void loadMusicCatalog(musicTabMood);
-                }}
+                onClick={() => selectTab(key)}
                 className={cn(
-                  "flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-sm font-medium transition-all",
-                  tab === key
-                    ? "bg-white/[0.08] text-white shadow-sm ring-1 ring-white/[0.08]"
-                    : "text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
+                  "flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium",
+                  tab === key ? "bg-white/[0.09] text-white" : "text-zinc-400"
                 )}
               >
-                <Icon className="h-4 w-4" />
+                <Icon className="h-3.5 w-3.5" />
                 {label}
               </button>
             ))}
-            <button
-              onClick={() => setTab("brand")}
-              className={cn(
-                "flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-sm font-medium transition-all",
-                tab === "brand"
-                  ? "bg-white/[0.08] text-white shadow-sm ring-1 ring-white/[0.08]"
-                  : "text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
-              )}
-            >
-              <span className="flex h-4 w-4 items-center justify-center rounded-full border-2 border-current text-[9px] font-bold">
-                B
-              </span>
-              Brand
-            </button>
           </div>
 
           {/* pushHistory on capture: every panel button/slider/picker press
@@ -2990,51 +3152,112 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
             )}
           </div>
         </aside>
+
+        {/* Tool rail (CapCut / Opus-style vertical icon dock) */}
+        <nav className="hidden w-[72px] shrink-0 flex-col items-center gap-1 border-l border-white/[0.06] bg-[#0f0f10] py-3 md:flex">
+          {TOOL_TABS.map(({ key, label, icon: Icon }) => (
+            <button
+              key={key}
+              onClick={() => selectTab(key)}
+              aria-pressed={tab === key}
+              className={cn(
+                "group flex w-14 flex-col items-center gap-1 rounded-xl py-2 text-[10px] font-medium transition-colors",
+                tab === key ? "bg-white/[0.08] text-white" : "text-zinc-500 hover:bg-white/[0.04] hover:text-zinc-200"
+              )}
+            >
+              <span
+                className={cn(
+                  "flex h-8 w-8 items-center justify-center rounded-lg transition-colors",
+                  tab === key ? "bg-primary-500 text-white shadow-md shadow-primary-500/30" : ""
+                )}
+              >
+                <Icon className="h-[18px] w-[18px]" />
+              </span>
+              {label}
+            </button>
+          ))}
+        </nav>
       </div>
 
-      {/* ---------- Toolbar ---------- */}
-      <div className="flex flex-wrap items-center gap-2 border-t border-white/[0.07] bg-white/[0.015] px-3 py-2 sm:px-5">
-        <button
-          onClick={undo}
-          disabled={historyLen.past === 0}
-          aria-label="Undo (Cmd+Z)"
-          title="Undo (⌘Z)"
-          className="flex items-center gap-1.5 rounded-lg border border-white/[0.06] bg-white/[0.03] px-3 py-1.5 text-sm font-medium text-zinc-200 transition-colors hover:bg-white/[0.07] disabled:opacity-40"
-        >
-          <Undo2 className="h-4 w-4" /> Undo
-        </button>
-        <button
-          onClick={redo}
-          disabled={historyLen.future === 0}
-          aria-label="Redo (Cmd+Shift+Z)"
-          title="Redo (⌘⇧Z)"
-          className="flex items-center gap-1.5 rounded-lg border border-white/[0.06] bg-white/[0.03] px-3 py-1.5 text-sm font-medium text-zinc-200 transition-colors hover:bg-white/[0.07] disabled:opacity-40"
-        >
-          <Redo2 className="h-4 w-4" /> Redo
-        </button>
-        <button
-          onClick={() => void handleSplit()}
-          disabled={saving}
-          className="flex items-center gap-2 rounded-lg border border-white/[0.06] bg-white/[0.03] px-3 py-1.5 text-sm font-medium text-zinc-200 transition-colors hover:bg-white/[0.07] disabled:opacity-50"
-        >
-          <Scissors className="h-4 w-4" />
-          Split at {formatClock(clamp(playheadSource - startTime, 0, clipDuration))}
-          <span className="rounded border border-white/20 px-1 text-[10px] text-zinc-400">S</span>
-        </button>
-        <button
-          onClick={() => void handleDuplicate()}
-          disabled={saving}
-          className="flex items-center gap-2 rounded-lg border border-white/[0.06] bg-white/[0.03] px-3 py-1.5 text-sm font-medium text-zinc-200 transition-colors hover:bg-white/[0.07] disabled:opacity-50"
-        >
-          <span className="text-[13px]">⧉</span>
-          Duplicate
-        </button>
+      {/* ---------- Toolbar: edit tools · transport · zoom ---------- */}
+      <div className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 border-t border-white/[0.06] bg-[#0f0f10] px-2 py-1.5 sm:px-4">
+        <div className="flex items-center gap-0.5">
+          <ToolbarButton
+            label={`Split at ${formatClock(clamp(playheadSource - startTime, 0, clipDuration))}`}
+            shortcut="S"
+            onClick={() => void handleSplit()}
+            disabled={saving}
+          >
+            <Scissors className="h-4 w-4" />
+          </ToolbarButton>
+          <ToolbarButton label="Duplicate clip" onClick={() => void handleDuplicate()} disabled={saving}>
+            <Copy className="h-4 w-4" />
+          </ToolbarButton>
+          <ToolbarButton label="Delete caption at playhead" onClick={deleteActiveCue} disabled={!activeCue}>
+            <Trash2 className="h-4 w-4" />
+          </ToolbarButton>
+          <span className="mx-1 hidden h-5 w-px bg-white/10 sm:block" />
+          <ToolbarButton
+            label="Add text"
+            onClick={() => {
+              addTextOverlay();
+              setTab("text");
+            }}
+            className="hidden sm:flex"
+          >
+            <TypeIcon className="h-4 w-4" />
+          </ToolbarButton>
+        </div>
 
-        <div className="ml-auto flex items-center gap-2 sm:gap-3">
+        <div className="flex items-center gap-1">
+          <ToolbarButton label="Previous frame (←)" onClick={() => stepFrame(-1)} className="hidden sm:flex">
+            <SkipBack className="h-4 w-4" />
+          </ToolbarButton>
+          <button
+            onClick={togglePlay}
+            aria-label={playing ? "Pause" : "Play"}
+            title="Play / pause (Space)"
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-black transition-transform hover:scale-105"
+          >
+            {playing ? <Pause className="h-4 w-4 fill-current" /> : <Play className="ml-0.5 h-4 w-4 fill-current" />}
+          </button>
+          <ToolbarButton label="Next frame (→)" onClick={() => stepFrame(1)} className="hidden sm:flex">
+            <SkipForward className="h-4 w-4" />
+          </ToolbarButton>
+          <span className="ml-2 font-mono text-xs tabular-nums text-zinc-300">
+            {formatClock(clipTime)}
+            <span className="text-zinc-600"> / {formatClock(clipDuration)}</span>
+          </span>
+        </div>
+
+        <div className="flex items-center justify-end gap-2">
+          <div className="hidden items-center gap-1.5 lg:flex">
+            <button
+              onClick={() => setMuted((v) => !v)}
+              aria-label={muted ? "Unmute" : "Mute"}
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 hover:bg-white/[0.07] hover:text-white"
+            >
+              {muted || volume === 0 ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+            </button>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={muted ? 0 : volume}
+              onChange={(e) => {
+                setVolume(Number(e.target.value));
+                setMuted(Number(e.target.value) === 0);
+              }}
+              className="h-1 w-20 accent-white"
+              aria-label="Preview volume"
+            />
+            <span className="mx-1 h-5 w-px bg-white/10" />
+          </div>
           <button
             onClick={() => setZoom((z) => clamp(z / 1.5, 4, 160))}
             aria-label="Zoom out"
-            className="text-zinc-400 hover:text-white"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 hover:bg-white/[0.07] hover:text-white"
           >
             <ZoomOut className="h-4 w-4" />
           </button>
@@ -3045,24 +3268,21 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
             step={1}
             value={zoom}
             onChange={(e) => setZoom(Number(e.target.value))}
-            className="h-1 w-24 accent-primary-500 sm:w-40"
+            className="hidden h-1 w-24 accent-white sm:block"
             aria-label="Timeline zoom"
           />
           <button
             onClick={() => setZoom((z) => clamp(z * 1.5, 4, 160))}
             aria-label="Zoom in"
-            className="text-zinc-400 hover:text-white"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 hover:bg-white/[0.07] hover:text-white"
           >
             <ZoomIn className="h-4 w-4" />
           </button>
-          <span className="text-xs tabular-nums text-zinc-500">
-            CLIP · {formatShort(clipDuration)}
-          </span>
         </div>
       </div>
 
-      {/* ---------- Timeline ---------- */}
-      <div className="border-t border-white/[0.07] bg-[#09090c] px-2 pb-2">
+      {/* ---------- Multi-track timeline ---------- */}
+      <div className="shrink-0 border-t border-white/[0.06] bg-[#0b0b0c] pb-1 pt-0.5">
         <ClipTimeline
           duration={clipDuration}
           runway={120}
@@ -3072,11 +3292,19 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
           onScrub={(t) => scrub(t + startTime)}
           pxPerSec={zoom}
           maxDuration={sourceDuration - startTime || undefined}
+          cues={cues}
+          activeCueId={activeCue?.id ?? null}
+          onCueClick={(c) => {
+            scrub(startTime + c.start + 0.01);
+            setTab("text");
+          }}
+          overlays={overlays}
+          selectedOverlayId={selectedOverlayId}
+          onOverlayClick={(id) => {
+            setSelectedOverlayId(id);
+            setTab("text");
+          }}
         />
-      </div>
-      <div className="flex items-center justify-between px-5 py-1.5 text-[10px] text-zinc-600">
-        <span>Source · drag edges to stretch the clip, runway is source material</span>
-        <span>Editing runs on your device · larger clips take longer · the result is saved to your uploaded clips</span>
       </div>
     </div>
   );
