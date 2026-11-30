@@ -17,11 +17,17 @@ import {
   Black_Ops_One,
   Pacifico,
   Lobster,
+  Inter,
+  JetBrains_Mono,
 } from "next/font/google";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { CookieConsent } from "@/components/cookie-consent";
 import { FirestoreCrashGuard } from "@/components/firestore-crash-guard";
+
+// Interface type: Inter for the UI, JetBrains Mono for timecodes and figures.
+const inter = Inter({ subsets: ["latin"], variable: "--font-sans", display: "swap" });
+const mono = JetBrains_Mono({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-mono", display: "swap" });
 
 // Caption fonts — bundled so the editor/dialog previews render exactly like
 // the final cloud-rendered captions.
@@ -43,7 +49,7 @@ const pacifico = Pacifico({ weight: "400", subsets: ["latin"], variable: "--font
 const lobster = Lobster({ weight: "400", subsets: ["latin"], variable: "--font-caption-lobster" });
 
 export const metadata: Metadata = {
-  title: "ClipForge — Turn Long Videos Into Viral Clips",
+  title: "ClipForge — Long videos into captioned vertical clips",
   description:
     "ClipForge automatically converts podcasts, YouTube videos and webinars into vertical, caption-ready clips for TikTok, Reels and Shorts.",
 };
@@ -56,11 +62,11 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <body
-        className={`${anton.variable} ${bebas.variable} ${archivo.variable} ${poppins.variable} ${bangers.variable} ${luckiest.variable} ${titan.variable} ${russo.variable} ${righteous.variable} ${marker.variable} ${lato.variable} ${bungee.variable} ${alfa.variable} ${blackops.variable} ${pacifico.variable} ${lobster.variable} font-sans`}
+        className={`${inter.variable} ${mono.variable} ${anton.variable} ${bebas.variable} ${archivo.variable} ${poppins.variable} ${bangers.variable} ${luckiest.variable} ${titan.variable} ${russo.variable} ${righteous.variable} ${marker.variable} ${lato.variable} ${bungee.variable} ${alfa.variable} ${blackops.variable} ${pacifico.variable} ${lobster.variable} font-sans`}
       >
         <ThemeProvider
           attribute="class"
-          defaultTheme="system"
+          defaultTheme="dark"
           enableSystem
           disableTransitionOnChange
         >

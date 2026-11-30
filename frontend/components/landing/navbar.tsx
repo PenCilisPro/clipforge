@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 
 const NAV_LINKS = [
   { label: "Features", href: "#features" },
-  { label: "How it Works", href: "#how-it-works" },
+  { label: "How it works", href: "#how-it-works" },
   { label: "Pricing", href: "#pricing" },
   { label: "FAQ", href: "#faq" },
 ];
@@ -38,10 +38,10 @@ export function Navbar() {
   return (
     <header
       className={cn(
-        "sticky top-0 z-50 w-full transition-all duration-300",
+        "sticky top-0 z-50 w-full border-b transition-colors duration-200",
         scrolled
-          ? "border-b bg-background/80 shadow-sm backdrop-blur-lg"
-          : "border-b border-transparent bg-transparent"
+          ? "border-border bg-background/90 backdrop-blur"
+          : "border-transparent bg-background"
       )}
     >
       <div className="container flex h-16 items-center justify-between">
@@ -52,7 +52,7 @@ export function Navbar() {
             <a
               key={link.href}
               href={link.href}
-              className="rounded-md px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+              className="rounded-md px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {link.label}
             </a>
@@ -62,16 +62,19 @@ export function Navbar() {
         <div className="flex items-center gap-2">
           <ThemeToggle />
           {signedIn ? (
-            <Button asChild>
-              <Link href="/dashboard">Open Dashboard</Link>
+            <Button asChild size="sm" className="h-9 px-4">
+              <Link href="/dashboard">Open dashboard</Link>
             </Button>
           ) : (
             <>
-              <Button variant="ghost" asChild className="hidden sm:inline-flex">
-                <Link href="/login">Login</Link>
-              </Button>
-              <Button asChild>
-                <Link href="/signup">Get Started Free</Link>
+              <Link
+                href="/login"
+                className="hidden rounded-md px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground sm:inline-flex"
+              >
+                Log in
+              </Link>
+              <Button asChild size="sm" className="h-9 px-4">
+                <Link href="/signup">Start free</Link>
               </Button>
             </>
           )}

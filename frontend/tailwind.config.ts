@@ -11,11 +11,12 @@ const config: Config = {
     container: {
       center: true,
       padding: "1.5rem",
-      screens: { "2xl": "1200px" },
+      screens: { "2xl": "1240px" },
     },
     extend: {
       fontFamily: {
         sans: [
+          "var(--font-sans)",
           "Inter",
           "ui-sans-serif",
           "system-ui",
@@ -26,6 +27,11 @@ const config: Config = {
           "Arial",
           "sans-serif",
         ],
+        mono: ["var(--font-mono)", "ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
+      },
+      transitionTimingFunction: {
+        DEFAULT: "cubic-bezier(0.22, 1, 0.36, 1)",
+        out: "cubic-bezier(0.22, 1, 0.36, 1)",
       },
       colors: {
         border: "hsl(var(--border))",
@@ -36,16 +42,16 @@ const config: Config = {
         primary: {
           DEFAULT: "hsl(var(--primary))",
           foreground: "hsl(var(--primary-foreground))",
-          50: "#FFF3EC",
-          100: "#FFE1CF",
-          200: "#FFC29F",
-          300: "#FFA36F",
-          400: "#FF843F",
-          500: "#FF5D1C",
-          600: "#E64A0F",
-          700: "#B33A0C",
-          800: "#802908",
-          900: "#4D1905",
+          50: "#FFF4EE",
+          100: "#FFE4D6",
+          200: "#FFC7AB",
+          300: "#FFA77D",
+          400: "#FF8B52",
+          500: "#FF7029",
+          600: "#F0561A",
+          700: "#C24210",
+          800: "#8F310D",
+          900: "#5C1F08",
         },
         secondary: {
           DEFAULT: "hsl(var(--secondary))",
@@ -78,6 +84,10 @@ const config: Config = {
         sm: "calc(var(--radius) - 4px)",
       },
       keyframes: {
+        "chat-dot": {
+          "0%, 60%, 100%": { transform: "translateY(0)", opacity: "0.4" },
+          "30%": { transform: "translateY(-4px)", opacity: "1" },
+        },
         "accordion-down": {
           from: { height: "0" },
           to: { height: "var(--radix-accordion-content-height)" },
@@ -86,30 +96,11 @@ const config: Config = {
           from: { height: "var(--radix-accordion-content-height)" },
           to: { height: "0" },
         },
-        float: {
-          "0%, 100%": { transform: "translateY(0)" },
-          "50%": { transform: "translateY(-8px)" },
-        },
-        "pulse-glow": {
-          "0%, 100%": { boxShadow: "0 0 24px rgba(255, 93, 28, 0.35)" },
-          "50%": { boxShadow: "0 0 48px rgba(255, 93, 28, 0.55)" },
-        },
-        caption: {
-          "0%, 100%": { transform: "scale(1)" },
-          "50%": { transform: "scale(1.06)" },
-        },
-        "chat-dot": {
-          "0%, 60%, 100%": { transform: "translateY(0)", opacity: "0.4" },
-          "30%": { transform: "translateY(-4px)", opacity: "1" },
-        },
       },
       animation: {
+        "chat-dot": "chat-dot 1.2s ease-in-out infinite",
         "accordion-down": "accordion-down 0.2s ease-out",
         "accordion-up": "accordion-up 0.2s ease-out",
-        float: "float 4s ease-in-out infinite",
-        "pulse-glow": "pulse-glow 2.4s ease-in-out infinite",
-        caption: "caption 1.6s ease-in-out infinite",
-        "chat-dot": "chat-dot 1.2s ease-in-out infinite",
       },
     },
   },

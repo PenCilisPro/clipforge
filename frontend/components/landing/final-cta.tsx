@@ -4,45 +4,58 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 
 import { FadeIn } from "@/components/landing/fade-in";
-import { Button } from "@/components/ui/button";
+import { ClipFrame, MOMENTS } from "@/components/landing/edit-bay";
 
 export function FinalCta() {
   return (
-    <section className="py-20 md:py-28">
+    <section className="py-24 md:py-32">
       <div className="container">
         <FadeIn>
-          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-primary-600 via-primary-500 to-primary-400 px-6 py-16 text-center md:py-20">
-            {/* subtle dot pattern */}
+          <div className="relative overflow-hidden rounded-[32px] bg-primary px-8 py-14 text-white md:px-16 md:py-20">
+            {/* a slight tone shift inside the orange, for depth */}
             <div
               aria-hidden
-              className="pointer-events-none absolute inset-0 opacity-20"
-              style={{
-                backgroundImage:
-                  "radial-gradient(rgba(255,255,255,0.9) 1px, transparent 1px)",
-                backgroundSize: "22px 22px",
-              }}
+              className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_120%_at_100%_0%,rgba(255,255,255,0.18),transparent_55%)]"
             />
-            <h2 className="relative mx-auto max-w-2xl text-3xl font-extrabold tracking-tight text-white md:text-5xl">
-              Start Creating Viral Clips Today
-            </h2>
-            <p className="relative mx-auto mt-4 max-w-xl text-primary-50">
-              Your next million-view clip is already hiding in your last
-              video. Let ClipForge find it.
-            </p>
-            <div className="relative mt-8">
-              <Button
-                size="xl"
-                asChild
-                className="bg-white text-primary-600 shadow-xl hover:bg-white/90"
-              >
-                <Link href="/signup">
-                  Get Started Free
-                  <ArrowRight />
-                </Link>
-              </Button>
-              <p className="mt-3 text-xs text-primary-100">
-                No credit card required · 60 free minutes every month
-              </p>
+            <div className="relative grid items-center gap-12 lg:grid-cols-[1.1fr_1fr]">
+              <div>
+                <h2 className="max-w-xl text-[36px] font-bold leading-[1.05] tracking-[-0.03em] md:text-[56px]">
+                  Your next clip is already in your last episode
+                </h2>
+                <p className="mt-5 max-w-md text-lg leading-8 text-white/85">
+                  Paste a link and get captioned vertical clips back, ready to
+                  post.
+                </p>
+                <div className="mt-8 flex flex-wrap items-center gap-4">
+                  <Link
+                    href="/signup"
+                    className="inline-flex h-12 items-center gap-2 rounded-full bg-white px-6 text-[15px] font-semibold text-[#1a1a1a] transition-[background-color,transform] duration-150 hover:bg-white/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-primary active:scale-[0.98]"
+                  >
+                    Start free
+                    <ArrowRight className="h-4 w-4" />
+                  </Link>
+                  <span className="text-sm text-white/80">
+                    60 free minutes every month · no credit card
+                  </span>
+                </div>
+              </div>
+
+              <div className="relative hidden h-[340px] lg:block">
+                {MOMENTS.map((m, i) => (
+                  <ClipFrame
+                    key={m.n}
+                    moment={m}
+                    width={300}
+                    className="absolute top-1/2 h-[300px] w-auto rounded-2xl border-4 border-white/20 shadow-[0_24px_48px_-12px_rgba(0,0,0,0.45)]"
+                    captionClassName="text-[18px]"
+                    style={{
+                      left: `${8 + i * 26}%`,
+                      transform: `translateY(-50%) rotate(${(i - 1) * 6}deg)`,
+                      zIndex: i === 1 ? 2 : 1,
+                    }}
+                  />
+                ))}
+              </div>
             </div>
           </div>
         </FadeIn>

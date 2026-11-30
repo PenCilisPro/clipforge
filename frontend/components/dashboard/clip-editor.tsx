@@ -195,7 +195,7 @@ function CollapsibleSection({ title, children }: { title: string; children: Reac
         className="flex w-full items-center justify-between py-2.5 text-left transition-colors hover:text-white"
       >
         <span className="flex items-center gap-2 text-[13px] font-bold uppercase tracking-widest text-zinc-200">
-          <span className="h-3 w-[3px] rounded-full bg-gradient-to-b from-[#ff5d1c] to-[#ff8a3d]" />
+          <span className="h-3 w-[3px] rounded-full bg-gradient-to-b from-[#ff7029] to-[#ff8a3d]" />
           {title}
         </span>
         <ChevronDown
@@ -1452,7 +1452,7 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
         <p className="text-sm text-zinc-400">Clip not found</p>
         <Link
           href={`/dashboard/projects/${projectId}`}
-          className="rounded-full bg-gradient-to-r from-[#ff5d1c] to-[#ff8a3d] px-5 py-2 text-sm font-semibold text-white shadow-lg shadow-primary-500/25 transition-all hover:shadow-primary-500/40 hover:brightness-110"
+          className="rounded-full bg-gradient-to-r from-[#ff7029] to-[#ff8a3d] px-5 py-2 text-sm font-semibold text-white shadow-lg shadow-primary-500/25 transition-all hover:shadow-primary-500/40 hover:brightness-110"
         >
           Back to project
         </Link>
@@ -1513,7 +1513,7 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
           <button
             onClick={() => void save()}
             disabled={saving}
-            className="rounded-full bg-gradient-to-r from-[#ff5d1c] to-[#ff8a3d] px-5 py-2 text-sm font-semibold text-white shadow-lg shadow-primary-500/25 transition-all hover:shadow-primary-500/40 hover:brightness-110 disabled:opacity-60"
+            className="rounded-full bg-gradient-to-r from-[#ff7029] to-[#ff8a3d] px-5 py-2 text-sm font-semibold text-white shadow-lg shadow-primary-500/25 transition-all hover:shadow-primary-500/40 hover:brightness-110 disabled:opacity-60"
           >
             {saving ? "Saving…" : "Render & save"}
           </button>

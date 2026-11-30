@@ -4,47 +4,49 @@
 
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 240 10% 3.9%;
+    /* Graphite ramp, light. Ember orange is the one accent. */
+    --background: 0 0% 98%;
+    --foreground: 0 0% 9%;
     --card: 0 0% 100%;
-    --card-foreground: 240 10% 3.9%;
+    --card-foreground: 0 0% 9%;
     --popover: 0 0% 100%;
-    --popover-foreground: 240 10% 3.9%;
-    --primary: 20 100% 55%; /* #FF5D1C in HSL */
+    --popover-foreground: 0 0% 9%;
+    --primary: 20 100% 58%; /* #FF7029 */
     --primary-foreground: 0 0% 100%;
-    --secondary: 240 4.8% 95.9%;
-    --secondary-foreground: 240 5.9% 10%;
-    --muted: 240 4.8% 95.9%;
-    --muted-foreground: 240 3.8% 46.1%;
-    --accent: 240 4.8% 95.9%;
-    --accent-foreground: 240 5.9% 10%;
-    --destructive: 0 84.2% 60.2%;
+    --secondary: 240 5% 96%;
+    --secondary-foreground: 0 0% 9%;
+    --muted: 240 5% 96%;
+    --muted-foreground: 0 0% 38%;
+    --accent: 240 5% 94%;
+    --accent-foreground: 0 0% 9%;
+    --destructive: 0 72% 51%;
     --destructive-foreground: 0 0% 98%;
-    --border: 240 5.9% 90%;
-    --input: 240 5.9% 90%;
-    --ring: 20 100% 55%;
+    --border: 0 0% 90%;
+    --input: 0 0% 88%;
+    --ring: 20 100% 58%;
     --radius: 0.75rem;
   }
 
   .dark {
-    --background: 240 10% 3.9%;
-    --foreground: 0 0% 98%;
-    --card: 240 10% 3.9%;
-    --card-foreground: 0 0% 98%;
-    --popover: 240 10% 3.9%;
-    --popover-foreground: 0 0% 98%;
-    --primary: 20 100% 58%; /* slightly brighter for dark bg contrast */
+    /* Graphite ramp, dark */
+    --background: 240 3% 5%;
+    --foreground: 0 0% 95%;
+    --card: 240 3% 8%;
+    --card-foreground: 0 0% 93%;
+    --popover: 240 3% 9%;
+    --popover-foreground: 0 0% 93%;
+    --primary: 20 100% 58%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 240 3.7% 15.9%;
-    --secondary-foreground: 0 0% 98%;
-    --muted: 240 3.7% 15.9%;
-    --muted-foreground: 240 5% 64.9%;
-    --accent: 240 3.7% 15.9%;
-    --accent-foreground: 0 0% 98%;
-    --destructive: 0 62.8% 30.6%;
+    --secondary: 240 3% 14%;
+    --secondary-foreground: 0 0% 93%;
+    --muted: 240 3% 14%;
+    --muted-foreground: 240 3% 64%;
+    --accent: 240 3% 14%;
+    --accent-foreground: 0 0% 93%;
+    --destructive: 358 75% 59%;
     --destructive-foreground: 0 0% 98%;
-    --border: 240 3.7% 15.9%;
-    --input: 240 3.7% 15.9%;
+    --border: 240 3% 14%;
+    --input: 240 3% 18%;
     --ring: 20 100% 58%;
   }
 
@@ -59,18 +61,20 @@
 }
 
 @layer utilities {
-  .text-gradient-primary {
-    @apply bg-gradient-to-r from-primary-500 to-primary-600 bg-clip-text text-transparent;
-  }
+  /* Kept for existing markup: a solid accent fill, no hue gradient. */
   .score-gradient {
-    @apply bg-gradient-to-r from-primary-400 to-primary-600;
+    background-color: hsl(var(--primary));
+    color: hsl(var(--primary-foreground)) !important;
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
   }
 }
 
 @keyframes fade-up {
   from {
     opacity: 0;
-    transform: translateY(12px);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
@@ -89,7 +93,7 @@
 
 @layer utilities {
   .animate-fade-up {
-    animation: fade-up 0.45s cubic-bezier(0.21, 0.47, 0.32, 0.98) both;
+    animation: fade-up 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
   }
   .animate-fade-in {
     animation: fade-in 0.4s ease both;
@@ -98,6 +102,9 @@
 
 html {
   scroll-behavior: smooth;
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
 }
 @keyframes cfShake {
   0%, 100% { transform: translateX(0); }

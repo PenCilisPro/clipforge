@@ -1,118 +1,94 @@
+/* eslint-disable @next/next/no-img-element */
 "use client";
 
-import { Check } from "lucide-react";
+import { ArrowRight, Check, Minus } from "lucide-react";
 
-import { FadeIn } from "@/components/landing/fade-in";
-import { Badge } from "@/components/ui/badge";
+import { FadeIn, SectionHeading } from "@/components/landing/fade-in";
+import { ClipFrame, MOMENTS } from "@/components/landing/edit-bay";
+import { stock } from "@/lib/stock";
 
-/**
- * Real footage (public CC sample), played in both frames with the product's
- * animated caption overlay on the vertical "after" — the same mechanism the
- * renderer burns in. Muted loops autoplay inline.
- */
-const DEMO_VIDEO =
-  "https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4";
+const BEFORE = [
+  "The best minute is buried in an hour of footage",
+  "Landscape, the wrong shape for TikTok and Reels",
+  "No captions for people watching on mute",
+];
+
+const AFTER = [
+  "Opens on the hook, with word-by-word captions",
+  "9:16 at 1080×1920, speaker centered",
+  "Scheduled to TikTok, Reels and Shorts",
+];
 
 export function DemoPreview() {
   return (
-    <section id="demo" className="py-20 md:py-28">
+    <section id="demo" className="scroll-mt-16 border-t py-24 md:py-32">
       <div className="container">
-        <FadeIn className="mx-auto max-w-2xl text-center">
-          <h2 className="text-3xl font-bold tracking-tight md:text-4xl">
-            Before &amp; after, side by side
-          </h2>
-          <p className="mt-3 text-muted-foreground">
-            The same minute of footage — raw landscape on the left, a
-            caption-ready vertical clip on the right.
-          </p>
-        </FadeIn>
+        <SectionHeading
+          center
+          eyebrow="Before and after"
+          title="The same minute, before and after"
+          description="Raw landscape footage on the left. The vertical clip ClipForge cut from it on the right."
+        />
 
-        <FadeIn delay={0.1} className="mt-12">
-          <div className="mx-auto grid max-w-4xl gap-6 md:grid-cols-2">
-            {/* BEFORE */}
-            <div className="rounded-2xl border bg-card p-4 shadow">
-              <div className="mb-3 flex items-center justify-between">
-                <span className="text-sm font-semibold">Before</span>
-                <Badge variant="secondary">Raw 16:9 source</Badge>
+        <FadeIn delay={0.05} className="mt-16">
+          <div className="grid items-stretch gap-4 lg:grid-cols-[1.5fr_auto_1fr]">
+            {/* Before */}
+            <div className="flex flex-col rounded-3xl border bg-card p-4 md:p-6">
+              <div className="flex items-baseline justify-between px-1">
+                <span className="text-sm font-medium">Before</span>
+                <span className="font-mono text-xs text-muted-foreground">
+                  16:9 · 1:02:47
+                </span>
               </div>
-              <div className="relative aspect-video overflow-hidden rounded-lg bg-zinc-900">
-                <video
-                  src={DEMO_VIDEO}
-                  autoPlay
-                  muted
-                  loop
-                  playsInline
-                  preload="metadata"
-                  className="h-full w-full object-cover"
+              <div className="relative mt-4 aspect-video overflow-hidden rounded-2xl bg-[#1a1a1c]">
+                <img
+                  src={stock("studioWide", 1200, 675, "crop=entropy")}
+                  alt="The original landscape recording of the podcast"
+                  loading="lazy"
+                  className="absolute inset-0 h-full w-full object-cover"
                 />
+                <div className="absolute inset-x-4 bottom-4 h-1 rounded-full bg-white/25">
+                  <div className="h-full w-[23%] rounded-full bg-white/80" />
+                </div>
               </div>
-              <ul className="mt-3 space-y-1.5 text-sm text-muted-foreground">
-                <li className="flex items-center gap-2">
-                  <span className="h-1.5 w-1.5 rounded-full bg-muted-foreground/40" />
-                  Buried gems in an hour of footage
-                </li>
-                <li className="flex items-center gap-2">
-                  <span className="h-1.5 w-1.5 rounded-full bg-muted-foreground/40" />
-                  Wrong aspect ratio for TikTok / Reels
-                </li>
-                <li className="flex items-center gap-2">
-                  <span className="h-1.5 w-1.5 rounded-full bg-muted-foreground/40" />
-                  80% of viewers scroll with sound off
-                </li>
+              <ul className="mt-6 space-y-3 px-1 text-sm text-muted-foreground">
+                {BEFORE.map((item) => (
+                  <li key={item} className="flex items-start gap-3">
+                    <Minus className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.5} />
+                    {item}
+                  </li>
+                ))}
               </ul>
             </div>
 
-            {/* AFTER */}
-            <div className="relative rounded-2xl border border-primary-500/40 bg-card p-4 shadow-lg shadow-primary-500/10">
-              <span
-                aria-hidden
-                className="absolute -top-3 left-4 rounded-full score-gradient px-3 py-0.5 text-xs font-bold text-white"
-              >
-                After — ClipForge
+            <div className="hidden items-center lg:flex">
+              <span className="flex h-10 w-10 items-center justify-center rounded-full border bg-card text-muted-foreground">
+                <ArrowRight className="h-4 w-4" strokeWidth={1.75} />
               </span>
-              <div className="mb-3 mt-1 flex items-center justify-between">
-                <span className="text-sm font-semibold">After</span>
-                <Badge className="score-gradient border-transparent text-white">
-                  ClipForge edit
-                </Badge>
+            </div>
+
+            {/* After */}
+            <div className="flex flex-col rounded-3xl border bg-card p-4 md:p-6">
+              <div className="flex items-baseline justify-between px-1">
+                <span className="text-sm font-medium">After</span>
+                <span className="font-mono text-xs text-muted-foreground">
+                  9:16 · 00:34
+                </span>
               </div>
-              <div className="relative mx-auto aspect-[9/16] max-w-[240px] overflow-hidden rounded-xl bg-zinc-900">
-                <video
-                  src={DEMO_VIDEO}
-                  autoPlay
-                  muted
-                  loop
-                  playsInline
-                  preload="metadata"
-                  className="h-full w-full object-cover"
-                />
-                <div className="absolute inset-x-2 bottom-4 flex flex-wrap justify-center gap-1">
-                  {["THIS", "ONE", "MISTAKE", "COST", "ME", "$10K"].map(
-                    (w, i) => (
-                      <span
-                        key={w}
-                        className={
-                          i === 2
-                            ? "animate-caption rounded bg-primary-500 px-1.5 py-0.5 text-[10px] font-extrabold text-white"
-                            : "rounded bg-black/40 px-1.5 py-0.5 text-[10px] font-extrabold text-white drop-shadow"
-                        }
-                        style={{ animationDelay: `${i * 0.14}s` }}
-                      >
-                        {w}
-                      </span>
-                    )
-                  )}
-                </div>
-              </div>
-              <ul className="mt-3 space-y-1.5 text-sm">
-                {[
-                  "Hook-first edit with animated captions",
-                  "9:16 vertical, 1080×1920, speaker centered",
-                  "Scheduled to TikTok, Reels & Shorts",
-                ].map((item) => (
-                  <li key={item} className="flex items-center gap-2 text-muted-foreground">
-                    <Check className="h-4 w-4 shrink-0 text-primary-500" />
-                    {item}
+              <ClipFrame
+                moment={MOMENTS[0]}
+                width={480}
+                className="mx-auto mt-4 w-full max-w-[240px] rounded-2xl"
+                captionClassName="text-[28px]"
+              />
+              <ul className="mt-6 space-y-3 px-1 text-sm">
+                {AFTER.map((item) => (
+                  <li key={item} className="flex items-start gap-3">
+                    <Check
+                      className="mt-0.5 h-4 w-4 shrink-0 text-primary"
+                      strokeWidth={1.75}
+                    />
+                    <span className="text-foreground/85">{item}</span>
                   </li>
                 ))}
               </ul>
