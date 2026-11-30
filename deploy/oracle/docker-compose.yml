@@ -1,0 +1,96 @@
+# Clipforge on a single Oracle Cloud (OCI) VM — arm64 (A1.Flex) or x86.
+#
+# Run from this folder on the VM:   docker compose up -d --build
+# With the frontend too:            docker compose --profile frontend up -d --build
+#
+# Secrets live in ./.env next to this file (chmod 600, never committed).
+# Start from .env.example in this folder.
+#
+# Only Caddy publishes ports (80/443). Redis (inside the api container) and
+# the API port stay on the private Docker network — start.sh runs Redis with
+# --protected-mode no, so 6379 must NEVER be published.
+
+name: clipforge
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?set API_DOMAIN in .env}
+      APP_DOMAIN: ${APP_DOMAIN:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+
+  # API + the queue's Redis (ROLE=api). Redis data is ephemeral by design;
+  # worker/src/lib/recovery.js re-enqueues stranded clips on boot.
+  api:
+    build:
+      context: ../..
+      dockerfile: backend/Dockerfile
+    image: clipforge-backend:local
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      ROLE: api
+      PORT: "4000"
+      REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}@127.0.0.1:6379
+      # Northflank's 512 MB box forced 128 MB heaps; the VM has real RAM.
+      NODE_OPTIONS: --max-old-space-size=${API_HEAP_MB:-512}
+    expose:
+      - "4000"
+      - "6379"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  # BullMQ worker (ROLE=worker) — same image, own container, so encodes and
+  # downloads never starve API requests.
+  worker:
+    image: clipforge-backend:local
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      ROLE: worker
+      REDIS_URL: redis://:${REDIS_PASSWORD}@api:6379
+      NODE_OPTIONS: --max-old-space-size=${WORKER_HEAP_MB:-1024}
+    depends_on:
+      api:
+        condition: service_healthy
+    volumes:
+      - worker_tmp:/tmp/clipforge
+
+  # Only if the frontend is NOT on Vercel. NEXT_PUBLIC_* are baked in at build.
+  frontend:
+    profiles: ["frontend"]
+    build:
+      context: ../..
+      dockerfile: frontend/Dockerfile
+      args:
+        NEXT_PUBLIC_FIREBASE_API_KEY: ${NEXT_PUBLIC_FIREBASE_API_KEY:-}
+        NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ${NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN:-}
+        NEXT_PUBLIC_FIREBASE_PROJECT_ID: ${NEXT_PUBLIC_FIREBASE_PROJECT_ID:-}
+        NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: ${NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET:-}
+        NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: ${NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID:-}
+        NEXT_PUBLIC_FIREBASE_APP_ID: ${NEXT_PUBLIC_FIREBASE_APP_ID:-}
+        NEXT_PUBLIC_API_URL: https://${API_DOMAIN}
+        NEXT_PUBLIC_R2_PUBLIC_BASE_URL: ${NEXT_PUBLIC_R2_PUBLIC_BASE_URL:-}
+    restart: unless-stopped
+    expose:
+      - "3000"
+
+volumes:
+  caddy_data:
+  caddy_config:
+  worker_tmp:

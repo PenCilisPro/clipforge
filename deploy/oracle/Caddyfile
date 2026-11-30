@@ -1,0 +1,13 @@
+# Automatic HTTPS (Let's Encrypt) for the API, and for the frontend when the
+# "frontend" compose profile is running. DNS A records for both names must
+# point at the VM's reserved public IP before Caddy can get certificates.
+
+{$API_DOMAIN} {
+	encode gzip
+	reverse_proxy api:4000
+}
+
+{$APP_DOMAIN} {
+	encode gzip
+	reverse_proxy frontend:3000
+}
