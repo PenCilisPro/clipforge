@@ -271,7 +271,7 @@ export default function DashboardHome() {
         <h2 className="text-sm font-semibold text-muted-foreground">Your projects</h2>
       </div>
       {projects === null ? (
-        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {[1, 2, 3, 4].map((i) => (
             <Skeleton key={i} className="h-36 rounded-xl" />
           ))}
@@ -288,7 +288,7 @@ export default function DashboardHome() {
           </div>
         )
       ) : (
-        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {projects.map((project, i) => (
             <Reveal key={project.id} delay={i * 0.05}>
               <ProjectCard

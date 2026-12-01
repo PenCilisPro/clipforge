@@ -61,6 +61,7 @@ import { clamp, cuesFromTranscript, MIN_CLIP_SECONDS } from "@/lib/timeline";
 import { CAPTION_ANIMS, wordAnimStyle, type CaptionAnimId } from "@/lib/caption-anim";
 import { cn, uuid } from "@/lib/utils";
 import { ClipTimeline } from "@/components/dashboard/clip-timeline";
+import { ColorPicker } from "@/components/dashboard/color-picker";
 import { useFilmstrip } from "@/components/dashboard/use-filmstrip";
 import {
   SAFE_ZONE_OPTIONS,
@@ -87,16 +88,6 @@ const PLATFORMS: { key: OutputAspect; label: string; ratio: string }[] = [
   { key: "1:1", label: "Square", ratio: "1:1" },
 ];
 
-const TEXT_COLORS = [
-  "#ffffff", // template default
-  "#111111",
-  "#ff5d1c",
-  "#facc15",
-  "#67e8f9",
-  "#ec4899",
-  "#22c55e",
-  "#a78bfa",
-];
 
 const MUSIC_MOODS = [
   "upbeat", "chill", "dramatic", "corporate", "energetic", "happy", "epic", "background",
@@ -452,6 +443,8 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
   // Custom text overlays: draggable blocks rendered above the captions.
   const [overlays, setOverlays] = useState<TextOverlay[]>([]);
   const [selectedOverlayId, setSelectedOverlayId] = useState<string | null>(null);
+  const captionInputRef = useRef<HTMLInputElement | null>(null);
+  const overlayPanelRef = useRef<HTMLDivElement | null>(null);
   const [ovDragging, setOvDragging] = useState(false);
   const ovDragRef = useRef<{ id: string; px: number; py: number; x: number; y: number } | null>(null);
   const pendingOvRef = useRef<{ id: string; x: number; y: number; gx: boolean; gy: boolean; sh: boolean } | null>(null);
@@ -1492,6 +1485,41 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
     [displayCues]
   );
   const filmstrip = useFilmstrip(previewSrc, startTime, endTime);
+  const activeCaptionIndex = useMemo(() => {
+    const i = displayCues.findIndex((c) => clipTime >= c.start - 0.05 && clipTime <= c.end + 0.05);
+    return i >= 0 ? i : null;
+  }, [displayCues, clipTime]);
+  const timelineOverlays = useMemo(
+    () => overlays.map((o) => ({ id: o.id, text: o.text, color: o.color })),
+    [overlays]
+  );
+
+  /** Timeline caption box clicked: jump into it and open its text for editing. */
+  function selectCaptionFromTimeline(index: number) {
+    const cue = displayCues[index];
+    if (!cue) return;
+    videoRef.current?.pause();
+    // A hair past the start, so the cue under the playhead is this one and
+    // not the previous cue that ends on the same frame.
+    scrub(startTime + Math.min(cue.start + 0.06, (cue.start + cue.end) / 2));
+    setSelectedOverlayId(null);
+    setTab("text");
+    requestAnimationFrame(() => {
+      const input = captionInputRef.current;
+      input?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      input?.focus({ preventScroll: true });
+      input?.select();
+    });
+  }
+
+  /** Timeline overlay lane clicked: select that overlay in the Text panel. */
+  function selectOverlayFromTimeline(id: string) {
+    setSelectedOverlayId(id);
+    setTab("text");
+    requestAnimationFrame(() =>
+      overlayPanelRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" })
+    );
+  }
 
   // ---------- Render ----------
   if (loading) {
@@ -1970,6 +1998,7 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
                     </span>
                   </div>
                   <input
+                    ref={captionInputRef}
                     value={activeCue?.text ?? ""}
                     onChange={(e) => updateActiveCue(e.target.value.slice(0, 120))}
                     disabled={!activeCue}
@@ -2188,22 +2217,12 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
                   <p className="pb-2 text-xs font-medium text-zinc-400">
                     Text colour
                   </p>
-                  <div className="flex flex-wrap gap-2">
-                    {TEXT_COLORS.map((c) => (
-                      <button
-                        key={c}
-                        onClick={() => setTextColor(c)}
-                        aria-label={c === "#ffffff" ? "Template default" : c}
-                        className={cn(
-                          "h-7 w-7 rounded-full border transition-transform",
-                          textColor.toLowerCase() === c.toLowerCase()
-                            ? "scale-110 border-primary-500 ring-2 ring-primary-500/40"
-                            : "border-white/20 hover:scale-105"
-                        )}
-                        style={{ backgroundColor: c }}
-                      />
-                    ))}
-                  </div>
+                  <ColorPicker
+                    value={textColor}
+                    onChange={setTextColor}
+                    label="Caption colour"
+                    defaultHint="#ffffff"
+                  />
                   <p className="pt-1.5 text-xs text-zinc-400">
                     White keeps the caption template's own default colour
                   </p>
@@ -2233,7 +2252,7 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
                   </p>
                 </div>
 
-                <div className="border-t border-white/10 pt-4">
+                <div ref={overlayPanelRef} className="scroll-mt-4 border-t border-white/10 pt-4">
                   <div className="flex items-center justify-between pb-2">
                     <p className="text-xs font-medium text-zinc-400">
                       Text overlays
@@ -2348,21 +2367,14 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
                               aria-label="Overlay width"
                             />
                           </div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            {TEXT_COLORS.map((c) => (
-                              <button
-                                key={c}
-                                onClick={() => patchOverlay(selectedOverlay.id, { color: c })}
-                                aria-label={`Overlay colour ${c}`}
-                                className={cn(
-                                  "h-6 w-6 rounded-full border transition-transform",
-                                  selectedOverlay.color.toLowerCase() === c.toLowerCase()
-                                    ? "scale-110 border-primary-500 ring-2 ring-primary-500/40"
-                                    : "border-white/20 hover:scale-105"
-                                )}
-                                style={{ backgroundColor: c }}
-                              />
-                            ))}
+                          <div>
+                            <p className="pb-2 text-xs font-medium text-zinc-400">Colour</p>
+                            <ColorPicker
+                              size="sm"
+                              value={selectedOverlay.color}
+                              onChange={(color) => patchOverlay(selectedOverlay.id, { color })}
+                              label="Overlay colour"
+                            />
                           </div>
                           <div className="flex flex-wrap items-center gap-2">
                             <button
@@ -2544,22 +2556,7 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
                     </button>
                   </div>
                   <div className={cn("space-y-3", !stroke && "pointer-events-none opacity-40")}>
-                    <div className="flex flex-wrap gap-2">
-                      {["#000000", "#ffffff", "#ff5d1c", "#111111"].map((c) => (
-                        <button
-                          key={c}
-                          onClick={() => setStrokeColor(c)}
-                          aria-label={`Stroke ${c}`}
-                          className={cn(
-                            "h-6 w-6 rounded-full border",
-                            strokeColor.toLowerCase() === c.toLowerCase()
-                              ? "border-primary-500 ring-2 ring-primary-500/40"
-                              : "border-white/20"
-                          )}
-                          style={{ backgroundColor: c }}
-                        />
-                      ))}
-                    </div>
+                    <ColorPicker size="sm" value={strokeColor} onChange={setStrokeColor} label="Stroke colour" />
                     <div className="flex items-center gap-3">
                       <span className="w-10 text-[11px] text-zinc-400">{strokeSize}px</span>
                       <input
@@ -2598,22 +2595,7 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
                     </button>
                   </div>
                   <div className={cn("space-y-3", !shadow && "pointer-events-none opacity-40")}>
-                    <div className="flex flex-wrap gap-2">
-                      {["#000000", "#ffffff", "#1e1b4b", "#111111"].map((c) => (
-                        <button
-                          key={c}
-                          onClick={() => setShadowColor(c)}
-                          aria-label={`Shadow ${c}`}
-                          className={cn(
-                            "h-6 w-6 rounded-full border",
-                            shadowColor.toLowerCase() === c.toLowerCase()
-                              ? "border-primary-500 ring-2 ring-primary-500/40"
-                              : "border-white/20"
-                          )}
-                          style={{ backgroundColor: c }}
-                        />
-                      ))}
-                    </div>
+                    <ColorPicker size="sm" value={shadowColor} onChange={setShadowColor} label="Shadow colour" />
                     <div className="flex items-center gap-3">
                       <span className="w-10 text-[11px] text-zinc-400">{shadowSize}px</span>
                       <input
@@ -3134,6 +3116,11 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
           label={name || "Clip"}
           captions={timelineCaptions}
           thumbnails={filmstrip}
+          activeCaption={activeCaptionIndex}
+          onCaptionSelect={selectCaptionFromTimeline}
+          overlays={timelineOverlays}
+          selectedOverlayId={selectedOverlayId}
+          onOverlaySelect={selectOverlayFromTimeline}
         />
       </div>
     </div>

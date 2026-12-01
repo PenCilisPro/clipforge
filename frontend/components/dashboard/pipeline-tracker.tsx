@@ -61,6 +61,17 @@ export function PipelineTracker({
     projectStatus !== "done" ||
     stageState.some((s) => s.status === "active" || s.status === "queued");
 
+  if (!visible && projectStatus === "done") {
+    return (
+      <div className="mt-6 flex items-center gap-2 text-sm text-muted-foreground">
+        <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+        {stageState.length > 2
+          ? "Downloaded, transcribed, analysed and rendered."
+          : "Downloaded and transcribed."}
+      </div>
+    );
+  }
+
   return (
     <Card className="mt-6">
       <CardContent className="pt-5">

@@ -6,7 +6,9 @@
  * that keeps the canvas finite but feels endless while panning).
  */
 import { useCallback, useEffect, useRef } from "react";
-import { Film, Type } from "lucide-react";
+import { Film, Type, TextCursorInput } from "lucide-react";
+
+import { cn } from "@/lib/utils";
 
 import { clamp, formatTimecode, rulerTickStep } from "@/lib/timeline";
 
@@ -37,6 +39,14 @@ interface ClipTimelineProps {
   captions?: { start: number; end: number; text: string }[];
   /** Evenly spaced frames across the clip for the filmstrip. */
   thumbnails?: string[];
+  /** Index into `captions` of the caption under the playhead (highlighted). */
+  activeCaption?: number | null;
+  /** Clicking a caption box selects it for editing. */
+  onCaptionSelect?: (index: number) => void;
+  /** Text overlays: on screen for the whole clip, one lane each. */
+  overlays?: { id: string; text: string; color: string }[];
+  selectedOverlayId?: string | null;
+  onOverlaySelect?: (id: string) => void;
 }
 
 type Drag =
@@ -47,6 +57,8 @@ const RULER_H = 26;
 const CAPTION_H = 26;
 const VIDEO_H = 56;
 const GAP = 8;
+const OVERLAY_H = 22;
+const OVERLAY_GAP = 4;
 
 export function ClipTimeline({
   duration,
@@ -62,6 +74,11 @@ export function ClipTimeline({
   label = "Clip",
   captions = [],
   thumbnails = [],
+  activeCaption = null,
+  onCaptionSelect,
+  overlays = [],
+  selectedOverlayId = null,
+  onOverlaySelect,
 }: ClipTimelineProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<Drag | null>(null);
@@ -155,7 +172,9 @@ export function ClipTimeline({
   for (let t = 0; t <= total + 0.001; t += tick) ticks.push(Number(t.toFixed(2)));
 
   const pct = (t: number) => `${(t / Math.max(total, 0.001)) * 100}%`;
-  const captionTop = RULER_H + GAP;
+  const overlayTop = RULER_H + GAP;
+  const overlayBlock = overlays.length ? overlays.length * (OVERLAY_H + OVERLAY_GAP) - OVERLAY_GAP + GAP : 0;
+  const captionTop = overlayTop + overlayBlock;
   const videoTop = captionTop + CAPTION_H + GAP;
   const height = videoTop + VIDEO_H + GAP + 4;
 
@@ -167,7 +186,17 @@ export function ClipTimeline({
         style={{ height }}
         aria-hidden
       >
-        <div style={{ height: captionTop }} />
+        <div style={{ height: overlayTop }} />
+        {overlays.map((o, i) => (
+          <div
+            key={o.id}
+            className="flex items-center justify-center"
+            style={{ height: OVERLAY_H, marginBottom: i < overlays.length - 1 ? OVERLAY_GAP : GAP }}
+            title="Text overlay"
+          >
+            <TextCursorInput className="h-3.5 w-3.5" strokeWidth={1.75} />
+          </div>
+        ))}
         <div className="flex items-center justify-center" style={{ height: CAPTION_H }} title="Captions">
           <Type className="h-4 w-4" strokeWidth={1.75} />
         </div>
@@ -198,6 +227,36 @@ export function ClipTimeline({
             ))}
           </div>
 
+          {/* Text overlay lanes — each overlay is on screen for the whole clip */}
+          {overlays.map((o, i) => (
+            <button
+              type="button"
+              key={o.id}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => onOverlaySelect?.(o.id)}
+              aria-label={`Edit text overlay: ${o.text || "empty"}`}
+              aria-pressed={selectedOverlayId === o.id}
+              className={cn(
+                "absolute left-0 flex cursor-pointer items-center gap-1.5 overflow-hidden rounded-[4px] border px-1.5 text-left text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                selectedOverlayId === o.id
+                  ? "border-primary bg-[#2f2a3d] text-white"
+                  : "border-white/10 bg-[#25222e] text-zinc-300 hover:border-white/30 hover:bg-[#2c2838]"
+              )}
+              style={{
+                top: overlayTop + i * (OVERLAY_H + OVERLAY_GAP),
+                height: OVERLAY_H,
+                width: `calc(${clipEndPct}% - 2px)`,
+              }}
+              title={o.text}
+            >
+              <span
+                className="h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-white/30"
+                style={{ backgroundColor: o.color }}
+              />
+              <span className="truncate">{o.text || "Empty text"}</span>
+            </button>
+          ))}
+
           {/* Caption track */}
           <div
             className="absolute inset-x-0"
@@ -207,9 +266,19 @@ export function ClipTimeline({
             {captions
               .filter((c) => c.end > 0 && c.start < durationRef.current)
               .map((c, i) => (
-                <div
+                <button
+                  type="button"
                   key={`${c.start}-${i}`}
-                  className="absolute inset-y-0 overflow-hidden rounded-[4px] border border-white/10 bg-[#3a2a22] px-1.5 text-xs leading-[24px] text-[#f3d9cb]"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={() => onCaptionSelect?.(i)}
+                  aria-label={`Edit caption: ${c.text}`}
+                  aria-pressed={activeCaption === i}
+                  className={cn(
+                    "absolute inset-y-0 cursor-pointer overflow-hidden rounded-[4px] border px-1.5 text-left text-xs leading-[24px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                    activeCaption === i
+                      ? "border-primary bg-[#5a3220] text-white"
+                      : "border-white/10 bg-[#3a2a22] text-[#f3d9cb] hover:border-white/30 hover:bg-[#46322a]"
+                  )}
                   style={{
                     left: pct(Math.max(c.start, 0)),
                     width: `calc(${pct(Math.min(c.end, durationRef.current) - Math.max(c.start, 0))} - 2px)`,
@@ -217,7 +286,7 @@ export function ClipTimeline({
                   title={c.text}
                 >
                   <span className="block truncate">{c.text}</span>
-                </div>
+                </button>
               ))}
           </div>
 
