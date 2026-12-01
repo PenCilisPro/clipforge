@@ -93,6 +93,9 @@ const createSchema = z
     music_title: z.string().trim().max(200).optional(),
     music_artist: z.string().trim().max(200).optional(),
     music_mood: z.enum(MUSIC_MOODS).optional(),
+    // The user ticked "I own this video or have permission to use it".
+    // Optional so older clients keep working; stored as an audit record.
+    rights_confirmed: z.boolean().optional(),
     ...captionDefaultsShape,
   })
   .refine((data) => data.source_type === "upload" || !!data.source_url, {
@@ -185,6 +188,7 @@ router.post("/api/projects", requireAuth, async (req, res, next) => {
         source_type: body.source_type,
         project_mode: body.mode,
         original_video_path: body.storage_path ?? null,
+        rights_confirmed_at: body.rights_confirmed ? new Date().toISOString() : null,
         status: "pending",
         clip_length_pref: body.clip_length_pref,
         clip_count_tier: body.clip_count_tier,
