@@ -25,7 +25,6 @@ import {
   FlipHorizontal2,
   FlipVertical2,
   Frame as FrameIcon,
-  Info,
   Loader2,
   Maximize,
   Minimize,
@@ -63,6 +62,12 @@ import { CAPTION_ANIMS, wordAnimStyle, type CaptionAnimId } from "@/lib/caption-
 import { cn, uuid } from "@/lib/utils";
 import { ClipTimeline } from "@/components/dashboard/clip-timeline";
 import { useFilmstrip } from "@/components/dashboard/use-filmstrip";
+import {
+  SAFE_ZONE_OPTIONS,
+  SafeZoneOverlay,
+  type SafeZonePlatform,
+} from "@/components/dashboard/safe-zone-overlay";
+import { PlatformIcon } from "@/components/landing/platform-icons";
 
 type Tab = "frame" | "text" | "brand" | "music";
 type CaptionPosition = "top" | "middle" | "bottom";
@@ -456,7 +461,17 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
 
   // UI state
   const [tab, setTab] = useState<Tab>("text");
-  const [safeZones, setSafeZones] = useState(false);
+  const [safeZone, setSafeZoneState] = useState<SafeZonePlatform | null>(null);
+  // Remember the last platform across clips.
+  useEffect(() => {
+    const saved = localStorage.getItem("cf-safe-zone");
+    if (saved === "tiktok" || saved === "reels" || saved === "shorts") setSafeZoneState(saved);
+  }, []);
+  const setSafeZone = (next: SafeZonePlatform | null) => {
+    setSafeZoneState(next);
+    if (next) localStorage.setItem("cf-safe-zone", next);
+    else localStorage.removeItem("cf-safe-zone");
+  };
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
   const [volume, setVolume] = useState(1);
@@ -2629,26 +2644,47 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
             <span className="rounded-md border border-border px-2 py-1 tabular-nums text-zinc-300">
               {aspect} · {dims.w} × {dims.h}
             </span>
-            <label className="flex cursor-pointer items-center gap-2">
-              <span>Safe zones</span>
-              <Info className="h-3.5 w-3.5 text-zinc-400" aria-hidden />
-              <button
-                role="switch"
-                aria-checked={safeZones}
-                onClick={() => setSafeZones((v) => !v)}
-                className={cn(
-                  "relative h-5 w-9 rounded-full transition-colors",
-                  safeZones ? "bg-primary-500" : "bg-zinc-700"
-                )}
+<div className="flex items-center gap-2">
+              <span className="hidden sm:inline" id="safe-zone-label">
+                Safe zones
+              </span>
+              <div
+                role="radiogroup"
+                aria-labelledby="safe-zone-label"
+                aria-label="Safe zones"
+                className="flex items-center rounded-md border border-border p-0.5"
               >
-                <span
-                  className={cn(
-                    "absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all",
-                    safeZones ? "left-[18px]" : "left-0.5"
-                  )}
-                />
-              </button>
-            </label>
+                {[{ key: null, label: "Off" } as const, ...SAFE_ZONE_OPTIONS].map((opt) => {
+                  const selected = (aspect === "9:16" ? safeZone : null) === opt.key;
+                  return (
+                    <button
+                      key={opt.label}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      title={
+                        aspect !== "9:16" && opt.key
+                          ? "Safe zones are for 9:16 clips"
+                          : opt.key
+                            ? `Preview the ${opt.label} interface over the clip`
+                            : "Hide safe zones"
+                      }
+                      disabled={aspect !== "9:16" && opt.key !== null}
+                      onClick={() => setSafeZone(opt.key)}
+                      className={cn(
+                        "flex h-7 items-center gap-1.5 rounded px-2 text-xs font-medium transition-colors disabled:pointer-events-none disabled:opacity-40",
+                        selected
+                          ? "bg-white/[0.1] text-white"
+                          : "text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100"
+                      )}
+                    >
+                      {"icon" in opt && <PlatformIcon name={opt.icon} className="h-3.5 w-3.5" />}
+                      <span className={cn("icon" in opt && "hidden lg:inline")}>{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
 
           <div
@@ -2959,15 +2995,8 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
                 );
               })}
 
-              {/* Safe zones overlay */}
-              {safeZones && (
-                <div className="pointer-events-none absolute inset-0">
-                  <div className="absolute inset-x-0 top-0 h-[12%] bg-primary-500/15 ring-1 ring-inset ring-primary-500/40" />
-                  <div className="absolute inset-x-0 bottom-0 h-[18%] bg-primary-500/15 ring-1 ring-inset ring-primary-500/40" />
-                  <div className="absolute inset-y-0 left-0 w-[6%] bg-primary-500/10 ring-1 ring-inset ring-primary-500/30" />
-                  <div className="absolute inset-y-0 right-0 w-[6%] bg-primary-500/10 ring-1 ring-inset ring-primary-500/30" />
-                </div>
-              )}
+              {/* Platform safe zone (TikTok / Reels / Shorts interface ghost) */}
+              {safeZone && aspect === "9:16" && <SafeZoneOverlay platform={safeZone} />}
             </div>
           </div>
 

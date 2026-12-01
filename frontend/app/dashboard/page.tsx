@@ -50,21 +50,18 @@ const DEMO_PROJECTS = [
   {
     label: "Gaming stream highlights",
     icon: Gamepad2,
-    gradient: "from-violet-600/70 via-purple-600/50 to-fuchsia-500/40",
     url: "https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
     title: "Demo: Gaming stream",
   },
   {
     label: "Sports commentary",
     icon: Trophy,
-    gradient: "from-emerald-600/70 via-teal-600/50 to-cyan-500/40",
     url: "https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoyrides.mp4",
     title: "Demo: Sports commentary",
   },
   {
     label: "Music interview",
     icon: Music4,
-    gradient: "from-primary-600/70 via-primary-500/50 to-amber-500/40",
     url: "https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4",
     title: "Demo: Music interview",
   },
@@ -274,7 +271,7 @@ export default function DashboardHome() {
         <h2 className="text-sm font-semibold text-muted-foreground">Your projects</h2>
       </div>
       {projects === null ? (
-        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
           {[1, 2, 3, 4].map((i) => (
             <Skeleton key={i} className="h-36 rounded-xl" />
           ))}
@@ -291,7 +288,7 @@ export default function DashboardHome() {
           </div>
         )
       ) : (
-        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
           {projects.map((project, i) => (
             <Reveal key={project.id} delay={i * 0.05}>
               <ProjectCard
@@ -317,7 +314,7 @@ export default function DashboardHome() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, height: 0 }}
             transition={{ duration: 0.3 }}
-            className="relative overflow-hidden rounded-xl border border-primary-500/40 bg-gradient-to-r from-primary-500/15 via-primary-500/10 to-transparent px-4 py-3"
+            className="relative overflow-hidden rounded-xl border border-primary-500/30 bg-primary-500/[0.06] py-3 pl-4 pr-10"
           >
             <Link
               href="/dashboard/assistant"
@@ -453,7 +450,7 @@ export default function DashboardHome() {
               </Link>
               <span className="inline-flex items-center gap-1.5 cursor-default">
                 <Upload className="h-4 w-4" /> Google Drive
-                <span className="rounded-full bg-muted px-1.5 py-0.5 text-[9px] font-semibold uppercase text-muted-foreground">
+                <span className="rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
                   Soon
                 </span>
               </span>
@@ -501,7 +498,7 @@ export default function DashboardHome() {
                 <chip.icon className="h-3.5 w-3.5 text-primary-500" />
                 {chip.label}
                 {!chip.href && (
-                  <span className="rounded-full bg-muted px-1.5 py-0.5 text-[9px] font-semibold uppercase text-muted-foreground">
+                  <span className="rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
                     Soon
                   </span>
                 )}
@@ -531,14 +528,11 @@ export default function DashboardHome() {
                   href={`/dashboard/new?url=${encodeURIComponent(demo.url)}&title=${encodeURIComponent(demo.title)}`}
                   className="group overflow-hidden rounded-xl border transition-colors hover:border-primary-500/60"
                 >
-                  <div
-                    className={cn(
-                      "relative flex h-28 items-end bg-gradient-to-br p-3",
-                      demo.gradient
-                    )}
-                  >
-                    <demo.icon className="absolute right-3 top-3 h-5 w-5 text-white/70" />
-                    <p className="text-sm font-semibold text-white drop-shadow">{demo.label}</p>
+                  <div className="flex h-28 flex-col justify-between bg-muted/60 p-3">
+                    <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-background text-muted-foreground transition-colors group-hover:text-primary-500">
+                      <demo.icon className="h-5 w-5" />
+                    </span>
+                    <p className="text-sm font-semibold">{demo.label}</p>
                   </div>
                   <div className="flex items-center justify-between px-3 py-2 text-xs text-muted-foreground">
                     Use as starting point

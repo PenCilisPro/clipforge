@@ -137,8 +137,11 @@ export default function PrivacyPage() {
           our hosting providers for a limited time.
         </p>
         <p>
-          To delete your whole account and its data, email <MailLink subject="Delete my account" />{" "}
-          from your account&apos;s email address. We&apos;ll confirm once it is done.
+          To delete your whole account and its data, use{" "}
+          <strong className="text-foreground">Settings → Delete account</strong>. It removes your
+          projects, clips, stored videos, scheduled posts, connected accounts and sign-in straight
+          away. If you can&apos;t sign in, email <MailLink subject="Delete my account" /> from your
+          account&apos;s email address instead.
         </p>
       </LegalSection>
 
