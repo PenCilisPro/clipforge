@@ -348,6 +348,11 @@ export async function processTranscribe(job) {
 
     const words = [];
     const transcriptParts = [];
+    // Loudness envelope (one dBFS value per second) measured from the same
+    // PCM we already read for transcription. Clip intelligence turns it into
+    // per-line [energy:HIGH] tags, so shouting, laughter, crowd noise and
+    // gameplay spikes count even when the words alone look flat.
+    const envelope = [];
     const client = await getSpeechClient();
     const pcm = await fs.open(pcmFile, "r");
     const buffer = Buffer.alloc(chunkBytes);
@@ -355,6 +360,7 @@ export async function processTranscribe(job) {
       for (let chunkIndex = 0; chunkIndex < chunkCount; chunkIndex++) {
         const start = chunkIndex * chunkSeconds;
         const { bytesRead } = await pcm.read(buffer, 0, chunkBytes, chunkIndex * chunkBytes);
+        pushLoudness(envelope, buffer, bytesRead, BYTES_PER_SECOND);
         const [operation] = await client.longRunningRecognize({
           audio: { content: buffer.subarray(0, bytesRead).toString("base64") },
           config,
@@ -387,7 +393,11 @@ export async function processTranscribe(job) {
       throw new Error("Transcription produced no words — is there speech in this video?");
     }
 
-    const transcriptJson = { transcript: transcriptParts.join(" "), words };
+    const transcriptJson = {
+      transcript: transcriptParts.join(" "),
+      words,
+      audio_envelope: { hop: 1, db: envelope },
+    };
     const { error: updateError } = await supabaseAdmin
       .from("projects")
       .update({ transcript_json: transcriptJson })
@@ -412,5 +422,25 @@ export async function processTranscribe(job) {
     await setJobStatus(jobRowId, "failed", error.message);
     await setProjectStatus(projectId, "failed", error.message);
     throw error;
+  }
+}
+
+/**
+ * Append one RMS loudness value (integer dBFS, floor -90) per whole second of
+ * 16-bit mono PCM in `buffer`. Chunks are whole seconds long, so seconds never
+ * straddle two reads; a trailing partial second is measured as-is.
+ */
+function pushLoudness(envelope, buffer, bytesRead, bytesPerSecond) {
+  for (let off = 0; off + 2 <= bytesRead; off += bytesPerSecond) {
+    const end = Math.min(off + bytesPerSecond, bytesRead) & ~1;
+    let sum = 0;
+    let n = 0;
+    for (let i = off; i < end; i += 2) {
+      const v = buffer.readInt16LE(i) / 32768;
+      sum += v * v;
+      n++;
+    }
+    const rms = n ? Math.sqrt(sum / n) : 0;
+    envelope.push(rms > 0 ? Math.max(-90, Math.round(20 * Math.log10(rms))) : -90);
   }
 }
