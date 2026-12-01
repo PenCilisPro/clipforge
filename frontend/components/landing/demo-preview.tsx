@@ -47,7 +47,7 @@ export function DemoPreview() {
         />
 
         <FadeIn delay={0.05} className="mt-16">
-          <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-[1.5fr_auto_1fr]">
+          <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[1.5fr_auto_1fr]">
             {/* Before */}
             <div className="flex min-w-0 flex-col rounded-3xl border bg-card p-4 md:p-6">
               <div className="flex items-baseline justify-between px-1">
@@ -92,7 +92,7 @@ export function DemoPreview() {
               </ul>
             </div>
 
-            <div className="hidden items-center lg:flex">
+            <div className="hidden items-center self-center lg:flex">
               <span className="flex h-10 w-10 items-center justify-center rounded-full border bg-card text-muted-foreground">
                 <ArrowRight className="h-4 w-4" strokeWidth={1.75} />
               </span>

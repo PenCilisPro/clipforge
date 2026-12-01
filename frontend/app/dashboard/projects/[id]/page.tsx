@@ -26,7 +26,7 @@ import { ClipCard } from "@/components/dashboard/clip-card";
 import { PipelineTracker } from "@/components/dashboard/pipeline-tracker";
 import { createClient } from "@/lib/supabase/client";
 import type { Clip, Job, Project, TranscriptWord } from "@/lib/types";
-import { cn, copyToClipboard } from "@/lib/utils";
+import { cn, copyToClipboard, formatDuration } from "@/lib/utils";
 
 interface TranscriptParagraph {
   start: number;
@@ -433,9 +433,9 @@ export default function ProjectDetailPage() {
       <div className="mx-auto max-w-5xl space-y-6">
         <Skeleton className="h-8 w-64" />
         <Skeleton className="h-32 rounded-xl" />
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {[1, 2, 3].map((i) => (
-            <Skeleton key={i} className="h-72 rounded-xl" />
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-4">
+          {[1, 2, 3, 4].map((i) => (
+            <Skeleton key={i} className="aspect-[9/16] rounded-xl" />
           ))}
         </div>
       </div>
@@ -468,6 +468,8 @@ export default function ProjectDetailPage() {
         </div>
         <StatusBadge status={project.status} />
       </div>
+
+      <ProjectStats project={project} clips={clips ?? []} />
 
       {project.status === "failed" && project.error_message && (
         <Card className="mt-4 border-destructive/50">
@@ -660,7 +662,7 @@ export default function ProjectDetailPage() {
               </CardContent>
             </Card>
           ) : (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-4">
               {visibleClips.map((clip) => (
                 <ClipCard key={clip.id} clip={clip} />
               ))}
@@ -669,5 +671,30 @@ export default function ProjectDetailPage() {
         </>
       )}
     </div>
+  );
+}
+
+/** One quiet line of facts under the title: length, clip count, best score. */
+function ProjectStats({ project, clips }: { project: Project; clips: Clip[] }) {
+  const scores = clips.map((c) => c.virality_score).filter((v): v is number => v != null);
+  const best = scores.length ? Math.round(Math.max(...scores)) : null;
+  const ready = clips.filter((c) => c.status === "ready").length;
+  const items: { label: string; value: string; accent?: boolean }[] = [];
+  if (project.duration_seconds != null) items.push({ label: "Source", value: formatDuration(project.duration_seconds) });
+  if (clips.length) items.push({ label: "Clips", value: ready === clips.length ? String(clips.length) : `${ready} of ${clips.length} ready` });
+  if (best != null) items.push({ label: "Best score", value: String(best), accent: true });
+  if (!items.length) return null;
+  return (
+    <dl className="mt-4 flex flex-wrap gap-2">
+      {items.map((item) => (
+        <div
+          key={item.label}
+          className="flex items-baseline gap-2 rounded-lg border bg-card px-3 py-1.5 shadow-[0_1px_2px_rgba(0,0,0,0.25)]"
+        >
+          <dt className="text-xs text-muted-foreground">{item.label}</dt>
+          <dd className={cn("text-sm font-semibold tabular-nums", item.accent && "text-primary")}>{item.value}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
