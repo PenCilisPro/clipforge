@@ -28,6 +28,8 @@ export interface Project {
   status: ProjectStatus;
   error_message: string | null;
   created_at: string;
+  /** Best clip's thumbnail + score (dashboard list only; signed, ~1h). */
+  cover?: { clip_id: string; thumbnail_url: string; score: number | null } | null;
   project_mode?: ProjectMode;
   clip_length_pref?: string;
   /** Moment styles the AI scouts for (max 4; see MOMENT_STYLES in the worker). */

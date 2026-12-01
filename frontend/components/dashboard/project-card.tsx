@@ -48,6 +48,7 @@ export function ProjectCard({
 }) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [coverFailed, setCoverFailed] = useState(false);
   const platform = project.source_type === "url" ? sourcePlatform(project.source_url) : null;
   const clipCount = (project as Project & { clips?: { count: number }[] })
     .clips?.[0]?.count;
@@ -69,7 +70,27 @@ export function ProjectCard({
   return (
     <>
       <Link href={`/dashboard/projects/${project.id}`} className="group block">
-        <Card className="h-full transition-all duration-300 group-hover:-translate-y-1 group-hover:border-primary-500/50 group-hover:shadow-lg group-hover:shadow-primary-500/10">
+        <Card className="h-full overflow-hidden transition-all duration-300 group-hover:-translate-y-1 group-hover:border-primary-500/50 group-hover:shadow-lg group-hover:shadow-primary-500/10">
+          {project.cover && !coverFailed && (
+            <div className="relative aspect-video overflow-hidden bg-muted">
+              {/* eslint-disable-next-line @next/next/no-img-element -- signed R2 URL */}
+              <img
+                src={project.cover.thumbnail_url}
+                alt=""
+                loading="lazy"
+                onError={() => setCoverFailed(true)}
+                className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+              />
+              {project.cover.score != null && (
+                <span
+                  className="score-gradient absolute left-2 top-2 rounded-md px-2 py-0.5 text-xs font-bold text-white shadow"
+                  title="Virality score of the best clip"
+                >
+                  {project.cover.score}
+                </span>
+              )}
+            </div>
+          )}
           <CardContent className="pt-5">
             <div className="flex items-start justify-between gap-3">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground transition-colors group-hover:text-foreground">
