@@ -35,6 +35,7 @@ const CAPTION_FONTS = [
   "anton", "bebas-neue", "archivo-black", "poppins", "bangers", "luckiest-guy",
   "titan-one", "russo-one", "righteous", "permanent-marker",
   "lato", "bungee", "alfa-slab-one", "black-ops-one", "pacifico", "lobster",
+  "kanit", "prompt", "mitr", "lilita-one", "chewy", "staatliches", "rubik-mono-one", "passion-one", "dela-gothic-one", "sigmar-one", "abril-fatface", "shrikhand", "press-start-2p", "monoton", "caveat-brush", "special-elite",
 ];
 
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;

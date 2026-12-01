@@ -105,6 +105,86 @@ export const CAPTION_FONTS = {
     src: "https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/lobster/Lobster-Regular.ttf",
     label: "Lobster",
   },
+  "kanit": {
+    family: "Kanit",
+    src: "https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/kanit/Kanit-Bold.ttf",
+    label: "Kanit Bold",
+  },
+  "prompt": {
+    family: "Prompt",
+    src: "https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/prompt/Prompt-Bold.ttf",
+    label: "Prompt Bold",
+  },
+  "mitr": {
+    family: "Mitr",
+    src: "https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/mitr/Mitr-Bold.ttf",
+    label: "Mitr Bold",
+  },
+  "lilita-one": {
+    family: "Lilita One",
+    src: "https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/lilitaone/LilitaOne-Regular.ttf",
+    label: "Lilita One",
+  },
+  "chewy": {
+    family: "Chewy",
+    src: "https://cdn.jsdelivr.net/gh/google/fonts@main/apache/chewy/Chewy-Regular.ttf",
+    label: "Chewy",
+  },
+  "staatliches": {
+    family: "Staatliches",
+    src: "https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/staatliches/Staatliches-Regular.ttf",
+    label: "Staatliches",
+  },
+  "rubik-mono-one": {
+    family: "Rubik Mono One",
+    src: "https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/rubikmonoone/RubikMonoOne-Regular.ttf",
+    label: "Rubik Mono One",
+  },
+  "passion-one": {
+    family: "Passion One",
+    src: "https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/passionone/PassionOne-Regular.ttf",
+    label: "Passion One",
+  },
+  "dela-gothic-one": {
+    family: "Dela Gothic One",
+    src: "https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/delagothicone/DelaGothicOne-Regular.ttf",
+    label: "Dela Gothic One",
+  },
+  "sigmar-one": {
+    family: "Sigmar One",
+    src: "https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/sigmarone/SigmarOne-Regular.ttf",
+    label: "Sigmar One",
+  },
+  "abril-fatface": {
+    family: "Abril Fatface",
+    src: "https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/abrilfatface/AbrilFatface-Regular.ttf",
+    label: "Abril Fatface",
+  },
+  "shrikhand": {
+    family: "Shrikhand",
+    src: "https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/shrikhand/Shrikhand-Regular.ttf",
+    label: "Shrikhand",
+  },
+  "press-start-2p": {
+    family: "Press Start 2P",
+    src: "https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/pressstart2p/PressStart2P-Regular.ttf",
+    label: "Press Start 2P",
+  },
+  "monoton": {
+    family: "Monoton",
+    src: "https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/monoton/Monoton-Regular.ttf",
+    label: "Monoton",
+  },
+  "caveat-brush": {
+    family: "Caveat Brush",
+    src: "https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/caveatbrush/CaveatBrush-Regular.ttf",
+    label: "Caveat Brush",
+  },
+  "special-elite": {
+    family: "Special Elite",
+    src: "https://cdn.jsdelivr.net/gh/google/fonts@main/apache/specialelite/SpecialElite-Regular.ttf",
+    label: "Special Elite",
+  },
 };
 
 export function captionFont(key) {

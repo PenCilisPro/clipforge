@@ -17,6 +17,22 @@ import {
   Black_Ops_One,
   Pacifico,
   Lobster,
+  Kanit,
+  Prompt,
+  Mitr,
+  Lilita_One,
+  Chewy,
+  Staatliches,
+  Rubik_Mono_One,
+  Passion_One,
+  Dela_Gothic_One,
+  Sigmar_One,
+  Abril_Fatface,
+  Shrikhand,
+  Press_Start_2P,
+  Monoton,
+  Caveat_Brush,
+  Special_Elite,
   Inter,
   JetBrains_Mono,
 } from "next/font/google";
@@ -47,6 +63,23 @@ const alfa = Alfa_Slab_One({ weight: "400", subsets: ["latin"], variable: "--fon
 const blackops = Black_Ops_One({ weight: "400", subsets: ["latin"], variable: "--font-caption-blackops" });
 const pacifico = Pacifico({ weight: "400", subsets: ["latin"], variable: "--font-caption-pacifico" });
 const lobster = Lobster({ weight: "400", subsets: ["latin"], variable: "--font-caption-lobster" });
+// Thai-capable fonts (Kanit / Prompt / Mitr) load the thai subset too.
+const f_kanit = Kanit({ weight: "700", subsets: ["latin", "thai"], variable: "--font-caption-kanit" });
+const f_prompt = Prompt({ weight: "700", subsets: ["latin", "thai"], variable: "--font-caption-prompt" });
+const f_mitr = Mitr({ weight: "700", subsets: ["latin", "thai"], variable: "--font-caption-mitr" });
+const f_lilita = Lilita_One({ weight: "400", subsets: ["latin"], variable: "--font-caption-lilita" });
+const f_chewy = Chewy({ weight: "400", subsets: ["latin"], variable: "--font-caption-chewy" });
+const f_staatliches = Staatliches({ weight: "400", subsets: ["latin"], variable: "--font-caption-staatliches" });
+const f_rubikmono = Rubik_Mono_One({ weight: "400", subsets: ["latin"], variable: "--font-caption-rubikmono" });
+const f_passion = Passion_One({ weight: "400", subsets: ["latin"], variable: "--font-caption-passion" });
+const f_dela = Dela_Gothic_One({ weight: "400", subsets: ["latin"], variable: "--font-caption-dela" });
+const f_sigmar = Sigmar_One({ weight: "400", subsets: ["latin"], variable: "--font-caption-sigmar" });
+const f_abril = Abril_Fatface({ weight: "400", subsets: ["latin"], variable: "--font-caption-abril" });
+const f_shrikhand = Shrikhand({ weight: "400", subsets: ["latin"], variable: "--font-caption-shrikhand" });
+const f_pressstart = Press_Start_2P({ weight: "400", subsets: ["latin"], variable: "--font-caption-pressstart" });
+const f_monoton = Monoton({ weight: "400", subsets: ["latin"], variable: "--font-caption-monoton" });
+const f_caveatbrush = Caveat_Brush({ weight: "400", subsets: ["latin"], variable: "--font-caption-caveatbrush" });
+const f_specialelite = Special_Elite({ weight: "400", subsets: ["latin"], variable: "--font-caption-specialelite" });
 
 export const metadata: Metadata = {
   title: "ClipForge — Long videos into captioned vertical clips",
@@ -62,7 +95,7 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <body
-        className={`${inter.variable} ${mono.variable} ${anton.variable} ${bebas.variable} ${archivo.variable} ${poppins.variable} ${bangers.variable} ${luckiest.variable} ${titan.variable} ${russo.variable} ${righteous.variable} ${marker.variable} ${lato.variable} ${bungee.variable} ${alfa.variable} ${blackops.variable} ${pacifico.variable} ${lobster.variable} font-sans`}
+        className={`${inter.variable} ${mono.variable} ${anton.variable} ${bebas.variable} ${archivo.variable} ${poppins.variable} ${bangers.variable} ${luckiest.variable} ${titan.variable} ${russo.variable} ${righteous.variable} ${marker.variable} ${lato.variable} ${bungee.variable} ${alfa.variable} ${blackops.variable} ${pacifico.variable} ${lobster.variable} ${f_kanit.variable} ${f_prompt.variable} ${f_mitr.variable} ${f_lilita.variable} ${f_chewy.variable} ${f_staatliches.variable} ${f_rubikmono.variable} ${f_passion.variable} ${f_dela.variable} ${f_sigmar.variable} ${f_abril.variable} ${f_shrikhand.variable} ${f_pressstart.variable} ${f_monoton.variable} ${f_caveatbrush.variable} ${f_specialelite.variable} font-sans`}
       >
         <ThemeProvider
           attribute="class"

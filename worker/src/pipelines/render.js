@@ -73,6 +73,10 @@ function sanitizeTextOverlays(raw) {
       color: HEX_COLOR_RE.test(String(o?.color ?? "")) ? String(o.color) : "#ffffff",
       bold: o?.bold !== false,
       bg: o?.bg === true,
+      // Timeline window (clip-relative s); omitted = whole clip.
+      ...(o?.start != null && o?.end != null && Number.isFinite(Number(o.start)) && Number.isFinite(Number(o.end))
+        ? { start: Math.max(0, Number(o.start)), end: Math.max(0, Number(o.end)) }
+        : {}),
     });
   }
   return out;

@@ -46,6 +46,7 @@ const CAPTION_FONTS = [
   "anton", "bebas-neue", "archivo-black", "poppins", "bangers", "luckiest-guy",
   "titan-one", "russo-one", "righteous", "permanent-marker",
   "lato", "bungee", "alfa-slab-one", "black-ops-one", "pacifico", "lobster",
+  "kanit", "prompt", "mitr", "lilita-one", "chewy", "staatliches", "rubik-mono-one", "passion-one", "dela-gothic-one", "sigmar-one", "abril-fatface", "shrikhand", "press-start-2p", "monoton", "caveat-brush", "special-elite",
 ];
 
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
@@ -140,19 +141,59 @@ const textOverlaySchema = z.object({
   color: z.string().regex(HEX_COLOR).optional(),
   bold: z.boolean().optional(),
   bg: z.boolean().optional(),
+  // On-screen window, clip-relative seconds (timeline lane in the editor).
+  // Absent = visible for the whole clip (overlays saved before timing).
+  start: z.coerce.number().finite().optional(),
+  end: z.coerce.number().finite().optional(),
 });
 const textOverlayListSchema = z
   .array(textOverlaySchema)
   .max(10)
   .transform((list) =>
-    list.map((o) => ({
+    list.map(({ start, end, ...o }) => ({
       ...o,
       x: clampNum(o.x, 0, 100, 50),
       y: clampNum(o.y, 0, 100, 50),
       size: clampNum(o.size, 20, 200, 60),
       width: clampNum(o.width, 20, 100, 90),
+      ...timingOf(start, end),
     }))
   );
+
+/** Normalise an overlay's start/end: both or neither, end > start, ≥ 0. */
+function timingOf(rawStart, rawEnd) {
+  const st = Number(rawStart);
+  const en = Number(rawEnd);
+  if (rawStart == null || rawEnd == null || !Number.isFinite(st) || !Number.isFinite(en)) return {};
+  const start = Math.max(0, Math.min(st, 3600));
+  return { start, end: Math.max(start + 0.1, Math.min(en, 3600)) };
+}
+
+/**
+ * Divide timed overlays at a clip-relative split point. Part 1 keeps the
+ * blocks that start before the cut (ends clamped to it); part 2 gets the
+ * ones that end after it, shifted so the cut is its 0:00. Untimed (legacy)
+ * overlays span the whole clip, so both parts keep them unchanged.
+ */
+function splitOverlays(list, offset) {
+  const all = Array.isArray(list) ? list : [];
+  const timed = (o) =>
+    o?.start != null && o?.end != null && Number.isFinite(Number(o.start)) && Number.isFinite(Number(o.end));
+  const part1 = [];
+  const part2 = [];
+  for (const o of all) {
+    if (!timed(o)) {
+      part1.push(o);
+      part2.push(o);
+      continue;
+    }
+    const st = Number(o.start);
+    const en = Number(o.end);
+    if (st < offset - 0.05) part1.push({ ...o, end: Math.min(en, offset) });
+    if (en > offset + 0.05) part2.push({ ...o, start: Math.max(0, st - offset), end: en - offset });
+  }
+  return { part1, part2 };
+}
 
 const editSchema = z.object({
   // Display name (also used as the suggested download file name).
@@ -457,10 +498,13 @@ router.post("/api/clips/:id/split", requireAuth, renderRateLimit, async (req, re
       return res.status(400).json({ error: "Both parts must be at least 3 seconds long" });
     }
 
+    const overlaySplit = splitOverlays(clip.text_overlays, body.at - start);
+
     const { data: part1, error: updateError } = await supabaseAdmin
       .from("clips")
       .update({
         end_time: body.at,
+        text_overlays: overlaySplit.part1,
         status: "queued",
         error_message: null,
         storage_path: null,
@@ -522,10 +566,9 @@ router.post("/api/clips/:id/split", requireAuth, renderRateLimit, async (req, re
         render_submitted_at: null,
         srt_override: body.srt_part2 || null,
         ...(body.broll_part2 !== undefined ? { broll_json: body.broll_part2 } : {}),
-        // Part 1 keeps the original overlays (untouched row fields); part 2
-        // copies them so the look carries across the split. Overlays are
-        // position-anchored — they have no timing to divide.
-        text_overlays: clip.text_overlays,
+        // Timed overlays are divided at the cut (see splitOverlays); untimed
+        // ones carry into both parts so the look stays the same.
+        text_overlays: overlaySplit.part2,
         status: "queued",
       })
       .select(CLIP_COPY_COLUMNS)
@@ -614,8 +657,7 @@ router.post("/api/clips/:id/duplicate", requireAuth, renderRateLimit, async (req
         video_y: clip.video_y ?? 0,
         srt_override: clip.srt_override,
         broll_json: clip.broll_json,
-        // Overlays are position-anchored (no timing) — the copy keeps the
-        // same blocks so both clips render the same look.
+        // Same window, same timing — the copy keeps the overlays as they are.
         text_overlays: clip.text_overlays,
         status: "queued",
       })

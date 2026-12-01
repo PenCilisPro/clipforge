@@ -464,7 +464,7 @@ export function buildAssSubtitles({
   //                 editor's stacking order (overlays render after captions).
   //   text        — ASS specials stripped per line; newlines become \N so
   //                 multi-line overlays survive. Static: one event spanning
-  //                 the whole clip (the editor shows no accent animation).
+  //                 the overlay start→end window (whole clip if untimed) (the editor shows no accent animation).
   //   fonts       — same captionFont() set as captions; renderOnce fetches
   //                 every distinct overlay font into fontsdir ahead of the
   //                 burn.
@@ -496,8 +496,15 @@ export function buildAssSubtitles({
     // ASS-active characters ({, }) and backslashes so pasted text can never
     // inject override tags.
     const body = text.split("\n").map((ln) => assText(ln)).join("\\N");
+    // Timed overlays (editor timeline lane) show only inside [start, end];
+    // untimed ones (saved before overlay timing) span the whole clip.
+    const clipLen = Math.max(0.1, Number(durationSeconds) || 0);
+    const timed = ov?.start != null && ov?.end != null && Number.isFinite(Number(ov.start)) && Number.isFinite(Number(ov.end));
+    const ovStart = timed ? Math.min(Math.max(0, Number(ov.start)), clipLen) : 0;
+    const ovEnd = timed ? Math.min(Math.max(ovStart + 0.1, Number(ov.end)), clipLen) : clipLen;
+    if (ovEnd - ovStart < 0.05) return;
     overlayEvents.push(
-      `Dialogue: 1,${assTime(0)},${assTime(Math.max(0.1, Number(durationSeconds) || 0))},TO${ovIdx},,0,0,0,,` +
+      `Dialogue: 1,${assTime(ovStart)},${assTime(ovEnd)},TO${ovIdx},,0,0,0,,` +
         `${ovBoxed ? "" : "{\\blur1.5}"}{\\an5\\pos(${ovX},${ovY})}${body}`
     );
   });

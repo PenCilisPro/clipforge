@@ -56,7 +56,7 @@ import { cuesToSrtText, parseSrt, type SrtCue } from "@/lib/srt-client";
 import { clamp, cuesFromTranscript, MIN_CLIP_SECONDS } from "@/lib/timeline";
 import { CAPTION_ANIMS, wordAnimStyle, type CaptionAnimId } from "@/lib/caption-anim";
 import { cn, uuid } from "@/lib/utils";
-import { ClipTimeline } from "@/components/dashboard/clip-timeline";
+import { ClipTimeline, type TimelineLane } from "@/components/dashboard/clip-timeline";
 
 type Tab = "frame" | "text" | "brand" | "music";
 type CaptionPosition = "top" | "middle" | "bottom";
@@ -124,6 +124,10 @@ interface TextOverlay {
   color: string;
   bold: boolean;
   bg: boolean;
+  /** On-screen window, clip-relative seconds (timeline lane). Absent on
+   *  overlays saved before timing existed = visible for the whole clip. */
+  start?: number;
+  end?: number;
 }
 
 function formatClock(seconds: number) {
@@ -556,6 +560,12 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
                 color: typeof o?.color === "string" && o.color ? o.color : "#ffffff",
                 bold: o?.bold !== false,
                 bg: o?.bg === true,
+                ...(o?.start != null &&
+                o?.end != null &&
+                Number.isFinite(Number(o.start)) &&
+                Number.isFinite(Number(o.end))
+                  ? { start: Math.max(0, Number(o.start)), end: Math.max(0.1, Number(o.end)) }
+                  : {}),
               }))
             : []
         );
@@ -1021,7 +1031,13 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
 
   // ---------- Text overlay ops ----------
   function addTextOverlay() {
+    // CapCut default: a 3 s block starting at the playhead (pulled back if
+    // the playhead sits near the end so the block still fits).
+    const len = Math.min(3, clipDuration);
+    const start = clamp(clipTime, 0, Math.max(0, clipDuration - len));
     const ov: TextOverlay = {
+      start: Number(start.toFixed(2)),
+      end: Number((start + len).toFixed(2)),
       id: uuid(),
       text: "New text",
       font: "poppins",
@@ -1038,6 +1054,47 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
 
   function patchOverlay(id: string, patch: Partial<TextOverlay>) {
     setOverlays((prev) => prev.map((o) => (o.id === id ? { ...o, ...patch } : o)));
+  }
+
+  // ---------- Timeline lanes (CapCut-style stretchable blocks) ----------
+  /** Move/stretch a caption line; its word timings scale along so the
+   *  karaoke word-pop stays in step with the new window. */
+  function retimeCue(id: string, start: number, end: number) {
+    setCues((prev) =>
+      prev.map((c) => {
+        if (c.id !== id) return c;
+        const k = (end - start) / Math.max(0.001, c.end - c.start);
+        return {
+          ...c,
+          start,
+          end,
+          words: c.words?.map((w) => ({
+            ...w,
+            start: start + (w.start - c.start) * k,
+            end: start + (w.end - c.start) * k,
+          })),
+        };
+      })
+    );
+    setResetSrt(false);
+  }
+
+  function selectCueFromTimeline(id: string) {
+    const cue = cues.find((c) => c.id === id);
+    if (!cue) return;
+    setTab("text");
+    // The Text tab edits the caption under the playhead — park it inside.
+    if (clipTime < cue.start || clipTime > cue.end) scrub(startTime + cue.start + 0.01);
+  }
+
+  function selectOverlayFromTimeline(id: string) {
+    const ov = overlays.find((o) => o.id === id);
+    if (!ov) return;
+    setSelectedOverlayId(id);
+    setTab("text");
+    // Bring the block on screen so it can be seen while editing.
+    if (ov.start != null && ov.end != null && (clipTime < ov.start || clipTime > ov.end))
+      scrub(startTime + ov.start + 0.01);
   }
 
   function removeTextOverlay(id: string) {
@@ -1288,6 +1345,9 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
             y: Number(o.y.toFixed(2)),
             size: Number(o.size.toFixed(2)),
             width: Number((o.width ?? 90).toFixed(2)),
+            ...(o.start != null && o.end != null
+              ? { start: Number(o.start.toFixed(2)), end: Number(o.end.toFixed(2)) }
+              : {}),
           })),
           output_aspect: aspect,
           video_fit: videoFit,
@@ -1417,6 +1477,37 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
   const fontDef = CAPTION_FONTS.find((f) => f.key === font) ?? CAPTION_FONTS[0];
 
   const selectedOverlay = overlays.find((o) => o.id === selectedOverlayId) ?? null;
+
+  const timelineLanes: TimelineLane[] = [];
+  if (overlays.length > 0)
+    timelineLanes.push({
+      key: "text",
+      label: "Text",
+      tone: "text",
+      items: overlays.map((o) => ({
+        id: o.id,
+        start: o.start ?? 0,
+        end: o.end ?? clipDuration,
+        label: o.text.replace(/\s+/g, " "),
+      })),
+      selectedId: selectedOverlayId,
+      minLength: 0.2,
+      onSelect: selectOverlayFromTimeline,
+      onChangeStart: pushHistory,
+      onChange: (id, start, end) => patchOverlay(id, { start, end }),
+    });
+  if (cues.length > 0)
+    timelineLanes.push({
+      key: "captions",
+      label: "Captions",
+      tone: "caption",
+      exclusive: true,
+      items: cues.map((c) => ({ id: c.id, start: c.start, end: c.end, label: c.text })),
+      selectedId: activeCue?.id ?? null,
+      onSelect: selectCueFromTimeline,
+      onChangeStart: pushHistory,
+      onChange: retimeCue,
+    });
 
   /** Caption font size scaled from the 1080px canvas to the preview box.
    *  Scale basis is the REAL 9:16 canvas box (canvasPx), not the outer
@@ -1792,6 +1883,13 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
                   (padding 0.22 × fontSize, square corners — the ASS render's
                   BorderStyle 3 recipe) instead of a free-form rounded chip. */}
               {overlays.map((ov) => {
+                // Timed overlays only appear inside their timeline window.
+                if (
+                  ov.start != null &&
+                  ov.end != null &&
+                  (clipTime < ov.start - 0.02 || clipTime > ov.end + 0.02)
+                )
+                  return null;
                 const ovFs = ov.size * previewScale;
                 const ovPad = ov.bg
                   ? Math.max(6, Math.round(ov.size * 0.22)) * previewScale
@@ -2366,7 +2464,7 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
                   <p className="pb-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
                     Font
                   </p>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid max-h-64 grid-cols-2 gap-2 overflow-y-auto pr-1">
                     {CAPTION_FONTS.map((f) => (
                       <button
                         key={f.key}
@@ -2635,8 +2733,8 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
                             placeholder="Overlay text — Enter for a new line"
                             className="w-full resize-none rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm outline-none placeholder:text-zinc-600 focus:border-primary-500/60"
                           />
-                          <div className="grid grid-cols-3 gap-1.5">
-                            {CAPTION_FONTS.slice(0, 9).map((f) => (
+                          <div className="grid max-h-40 grid-cols-3 gap-1.5 overflow-y-auto pr-1">
+                            {CAPTION_FONTS.map((f) => (
                               <button
                                 key={f.key}
                                 onClick={() => patchOverlay(selectedOverlay.id, { font: f.key })}
@@ -3072,10 +3170,11 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
           onScrub={(t) => scrub(t + startTime)}
           pxPerSec={zoom}
           maxDuration={sourceDuration - startTime || undefined}
+          lanes={timelineLanes}
         />
       </div>
       <div className="flex items-center justify-between px-5 py-1.5 text-[10px] text-zinc-600">
-        <span>Source · drag edges to stretch the clip, runway is source material</span>
+        <span>Drag a block to move it · drag its edges to make it longer or shorter</span>
         <span>Editing runs on your device · larger clips take longer · the result is saved to your uploaded clips</span>
       </div>
     </div>

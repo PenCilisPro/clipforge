@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useRef } from "react";
 
 import { clamp, formatTimecode, rulerTickStep } from "@/lib/timeline";
+import { cn } from "@/lib/utils";
 
 interface ClipTimelineProps {
   /** Clip length in seconds (the block occupies 0 → clipDuration). */
@@ -30,6 +31,34 @@ interface ClipTimelineProps {
   minSeconds?: number;
   /** Max total clip length the source allows (start → source end). */
   maxDuration?: number;
+  /** Extra tracks under the clip (text overlays, captions): CapCut-style
+   *  blocks that move by dragging the body and stretch by their edges. */
+  lanes?: TimelineLane[];
+}
+
+/** One block on a lane, clip-relative seconds. */
+export interface TimelineItem {
+  id: string;
+  start: number;
+  end: number;
+  label: string;
+}
+
+export interface TimelineLane {
+  key: string;
+  label: string;
+  tone: "text" | "caption";
+  items: TimelineItem[];
+  selectedId?: string | null;
+  /** Items may not overlap (captions): drags stop at the neighbours. Free
+   *  lanes (text) stack overlapping blocks on extra rows instead. */
+  exclusive?: boolean;
+  /** Shortest block, seconds (default 0.3). */
+  minLength?: number;
+  onSelect?: (id: string) => void;
+  /** Fired once when a drag actually starts moving — undo snapshot point. */
+  onChangeStart?: () => void;
+  onChange: (id: string, start: number, end: number) => void;
 }
 
 type Drag =
@@ -38,6 +67,188 @@ type Drag =
 
 const RULER_H = 28;
 const TRACK_H = 44;
+const LANE_ROW_H = 26;
+const SNAP_PX = 6;
+
+const LANE_TONES = {
+  text: {
+    base: "bg-[#ff7029]/25 ring-[#ff7029]/50 text-orange-100",
+    selected: "bg-[#ff7029]/45 ring-[#ff7029] text-white",
+    handle: "bg-[#ff7029]",
+  },
+  caption: {
+    base: "bg-sky-500/20 ring-sky-400/40 text-sky-100",
+    selected: "bg-sky-500/40 ring-sky-300 text-white",
+    handle: "bg-sky-300",
+  },
+} as const;
+
+/** Greedy row packing so overlapping free-lane blocks don't hide each other. */
+function packRows(items: TimelineItem[]) {
+  const sorted = [...items].sort((a, b) => a.start - b.start);
+  const rowEnds: number[] = [];
+  const rowOf = new Map<string, number>();
+  for (const it of sorted) {
+    let row = rowEnds.findIndex((end) => end <= it.start + 0.001);
+    if (row === -1) {
+      row = rowEnds.length;
+      rowEnds.push(it.end);
+    } else rowEnds[row] = it.end;
+    rowOf.set(it.id, row);
+  }
+  return { rowOf, rows: Math.max(1, rowEnds.length) };
+}
+
+function LaneTrack({
+  lane,
+  duration,
+  pxPerSec,
+  playhead,
+}: {
+  lane: TimelineLane;
+  duration: number;
+  pxPerSec: number;
+  playhead: number;
+}) {
+  const tone = LANE_TONES[lane.tone];
+  const minLen = lane.minLength ?? 0.3;
+  const visible = lane.items.filter((it) => it.start < duration && it.end > 0);
+  const { rowOf, rows } = lane.exclusive
+    ? { rowOf: new Map<string, number>(), rows: 1 }
+    : packRows(visible);
+
+  const begin = (
+    e: React.PointerEvent,
+    item: TimelineItem,
+    mode: "move" | "start" | "end"
+  ) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    lane.onSelect?.(item.id);
+
+    // Neighbour bounds for exclusive lanes (captions never overlap).
+    let lo = 0;
+    let hi = duration;
+    if (lane.exclusive) {
+      const others = lane.items.filter((o) => o.id !== item.id);
+      for (const o of others) {
+        if (o.end <= item.start + 0.001) lo = Math.max(lo, o.end);
+        if (o.start >= item.end - 0.001) hi = Math.min(hi, o.start);
+      }
+    }
+    const origStart = item.start;
+    const origEnd = Math.min(item.end, duration);
+    const len = origEnd - origStart;
+    const originX = e.clientX;
+    let started = false;
+
+    // Snap edges to the playhead (and the clip ends) within a few px.
+    const snapTargets = [0, duration, playhead];
+    const snapT = (t: number) => {
+      for (const s of snapTargets) if (Math.abs(t - s) * pxPerSec <= SNAP_PX) return s;
+      return Math.round(t * 20) / 20; // 0.05 s grid
+    };
+
+    const move = (ev: PointerEvent) => {
+      const dx = ev.clientX - originX;
+      if (!started) {
+        if (Math.abs(dx) < 3) return;
+        started = true;
+        lane.onChangeStart?.();
+      }
+      const delta = dx / pxPerSec;
+      if (mode === "move") {
+        let s = snapT(origStart + delta);
+        // Snap the tail too when it is the closer edge.
+        const tail = snapT(origStart + delta + len) - len;
+        if (Math.abs(tail - (origStart + delta)) < Math.abs(s - (origStart + delta))) s = tail;
+        s = clamp(s, lo, Math.max(lo, hi - len));
+        lane.onChange(item.id, s, s + len);
+      } else if (mode === "start") {
+        const s = clamp(snapT(origStart + delta), lo, origEnd - minLen);
+        lane.onChange(item.id, s, origEnd);
+      } else {
+        const en = clamp(snapT(origEnd + delta), origStart + minLen, hi);
+        lane.onChange(item.id, origStart, en);
+      }
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+
+  return (
+    <div className="relative" style={{ height: rows * LANE_ROW_H + 6 }}>
+      {/* Lane background spans the clip only */}
+      <div
+        className="absolute inset-y-[3px] left-0 rounded-md bg-white/[0.02] ring-1 ring-inset ring-white/[0.04]"
+        style={{ width: duration * pxPerSec }}
+      />
+      {/* Lane name — sits under the blocks, visible wherever the lane is empty */}
+      <span className="pointer-events-none sticky left-1 top-0 z-[1] inline-block translate-y-[8px] px-1.5 text-[9px] font-semibold uppercase tracking-wider text-zinc-600">
+        {lane.label}
+      </span>
+      {visible.map((it) => {
+        const start = Math.max(0, it.start);
+        const end = Math.min(it.end, duration);
+        const selected = lane.selectedId === it.id;
+        const row = rowOf.get(it.id) ?? 0;
+        const w = Math.max(6, (end - start) * pxPerSec);
+        return (
+          <div
+            key={it.id}
+            className={cn(
+              "group absolute flex cursor-grab items-center overflow-hidden rounded-[5px] ring-1 ring-inset active:cursor-grabbing",
+              selected ? tone.selected : tone.base
+            )}
+            style={{
+              left: start * pxPerSec,
+              width: w,
+              top: 3 + row * LANE_ROW_H + 1,
+              height: LANE_ROW_H - 2,
+              zIndex: selected ? 3 : 2,
+            }}
+            title={`${it.label || "(empty)"} · ${formatTimecode(start)} – ${formatTimecode(end)}`}
+            onPointerDown={(e) => begin(e, it, "move")}
+          >
+            <span className="pointer-events-none truncate px-2.5 text-[10px] font-medium leading-none">
+              {it.label || "…"}
+            </span>
+            {/* Stretch handles — wider hit area than the visible bar */}
+            <div
+              className="absolute inset-y-0 left-0 flex w-2.5 cursor-ew-resize items-center"
+              onPointerDown={(e) => begin(e, it, "start")}
+            >
+              <span
+                className={cn(
+                  "h-full w-1 rounded-l-[5px] transition-opacity",
+                  tone.handle,
+                  selected ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+                )}
+              />
+            </div>
+            <div
+              className="absolute inset-y-0 right-0 flex w-2.5 cursor-ew-resize items-center justify-end"
+              onPointerDown={(e) => begin(e, it, "end")}
+            >
+              <span
+                className={cn(
+                  "h-full w-1 rounded-r-[5px] transition-opacity",
+                  tone.handle,
+                  selected ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+                )}
+              />
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 
 export function ClipTimeline({
   duration,
@@ -50,6 +261,7 @@ export function ClipTimeline({
   pxPerSec,
   minSeconds = 3,
   maxDuration = Infinity,
+  lanes = [],
 }: ClipTimelineProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<Drag | null>(null);
@@ -200,14 +412,31 @@ export function ClipTimeline({
             </div>
           </div>
 
-          {/* Playhead */}
-          <div
-            className="pointer-events-none absolute top-0 z-10"
-            style={{ left: `${(playhead / Math.max(total, 0.001)) * 100}%` }}
-          >
-            <div className="h-[3px] w-[3px] rounded-full bg-white" />
-            <div className="absolute top-1.5 h-[68px] w-[2px] -translate-x-1/2 bg-white" />
+        </div>
+
+        {/* Text / caption lanes — drag a block to move it, its edges to
+            stretch or shorten how long it stays on screen. */}
+        {lanes.length > 0 && (
+          <div className="space-y-1 pb-1">
+            {lanes.map((lane) => (
+              <LaneTrack
+                key={lane.key}
+                lane={lane}
+                duration={durationRef.current}
+                pxPerSec={pxPerSec}
+                playhead={playhead}
+              />
+            ))}
           </div>
+        )}
+
+        {/* Playhead — spans the clip track and every lane */}
+        <div
+          className="pointer-events-none absolute bottom-0 z-10"
+          style={{ top: RULER_H, left: `${(playhead / Math.max(total, 0.001)) * 100}%` }}
+        >
+          <div className="absolute inset-y-0 w-[2px] -translate-x-1/2 bg-white" />
+          <div className="absolute -top-1 h-2.5 w-2.5 -translate-x-1/2 rotate-45 rounded-[2px] bg-white" />
         </div>
       </div>
     </div>

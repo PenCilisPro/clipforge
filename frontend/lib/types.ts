@@ -94,7 +94,23 @@ export type CaptionFontKey =
   | "alfa-slab-one"
   | "black-ops-one"
   | "pacifico"
-  | "lobster";
+  | "lobster"
+  | "kanit"
+  | "prompt"
+  | "mitr"
+  | "lilita-one"
+  | "chewy"
+  | "staatliches"
+  | "rubik-mono-one"
+  | "passion-one"
+  | "dela-gothic-one"
+  | "sigmar-one"
+  | "abril-fatface"
+  | "shrikhand"
+  | "press-start-2p"
+  | "monoton"
+  | "caveat-brush"
+  | "special-elite";
 
 /**
  * A standalone text overlay placed on the clip canvas (editor preview + local
@@ -115,6 +131,9 @@ export interface TextOverlay {
   color: string;
   bold: boolean;
   bg: boolean;
+  /** On-screen window, clip-relative seconds. Absent = the whole clip. */
+  start?: number;
+  end?: number;
 }
 
 export interface Clip {
@@ -283,4 +302,20 @@ export const CAPTION_FONTS: {
   { key: "black-ops-one", label: "Black Ops One", cssVar: "var(--font-caption-blackops)" },
   { key: "pacifico", label: "Pacifico", cssVar: "var(--font-caption-pacifico)" },
   { key: "lobster", label: "Lobster", cssVar: "var(--font-caption-lobster)" },
+  { key: "kanit", label: "Kanit Bold", cssVar: "var(--font-caption-kanit)" },
+  { key: "prompt", label: "Prompt Bold", cssVar: "var(--font-caption-prompt)" },
+  { key: "mitr", label: "Mitr Bold", cssVar: "var(--font-caption-mitr)" },
+  { key: "lilita-one", label: "Lilita One", cssVar: "var(--font-caption-lilita)" },
+  { key: "chewy", label: "Chewy", cssVar: "var(--font-caption-chewy)" },
+  { key: "staatliches", label: "Staatliches", cssVar: "var(--font-caption-staatliches)" },
+  { key: "rubik-mono-one", label: "Rubik Mono One", cssVar: "var(--font-caption-rubikmono)" },
+  { key: "passion-one", label: "Passion One", cssVar: "var(--font-caption-passion)" },
+  { key: "dela-gothic-one", label: "Dela Gothic One", cssVar: "var(--font-caption-dela)" },
+  { key: "sigmar-one", label: "Sigmar One", cssVar: "var(--font-caption-sigmar)" },
+  { key: "abril-fatface", label: "Abril Fatface", cssVar: "var(--font-caption-abril)" },
+  { key: "shrikhand", label: "Shrikhand", cssVar: "var(--font-caption-shrikhand)" },
+  { key: "press-start-2p", label: "Press Start 2P", cssVar: "var(--font-caption-pressstart)" },
+  { key: "monoton", label: "Monoton", cssVar: "var(--font-caption-monoton)" },
+  { key: "caveat-brush", label: "Caveat Brush", cssVar: "var(--font-caption-caveatbrush)" },
+  { key: "special-elite", label: "Special Elite", cssVar: "var(--font-caption-specialelite)" },
 ];
