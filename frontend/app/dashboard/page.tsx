@@ -40,6 +40,7 @@ import { OnboardingCard } from "@/components/dashboard/onboarding-card";
 import { Reveal } from "@/components/dashboard/reveal";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
+import { AttachMenu } from "@/components/attach-menu";
 import type { Project } from "@/lib/types";
 
 const PROMO_KEY = "cf-promo-dismissed";
@@ -455,13 +456,26 @@ export default function DashboardHome() {
 
           <div>
             <form
-              className="flex items-center gap-2 rounded-full border bg-card p-1.5 pl-4 shadow-[0_16px_48px_-20px_rgba(0,0,0,0.6)] transition-colors focus-within:border-foreground/25"
+              className="flex items-center gap-1 rounded-full border bg-card p-1.5 shadow-[0_16px_48px_-20px_rgba(0,0,0,0.6)] transition-colors focus-within:border-foreground/25"
               onSubmit={(e) => {
                 e.preventDefault();
                 createFromUrl();
               }}
             >
-              <Link2 aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground" />
+              <AttachMenu
+                shortcut
+                className="h-10 w-10"
+                onUpload={() => router.push("/dashboard/new?tab=upload")}
+                onPasteLink={(link) => {
+                  setUrl(link);
+                  urlInputRef.current?.focus();
+                }}
+                onSample={() =>
+                  router.push(
+                    `/dashboard/new?url=${encodeURIComponent(DEMO_PROJECTS[0].url)}&title=${encodeURIComponent(DEMO_PROJECTS[0].title)}`
+                  )
+                }
+              />
               <label htmlFor="home-url" className="sr-only">
                 Video link
               </label>
@@ -479,26 +493,6 @@ export default function DashboardHome() {
                 {mode === "transcript" ? "Transcribe" : "Get clips"}
               </Button>
             </form>
-            <div className="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-sm text-muted-foreground">
-              <Link
-                href="/dashboard/new?tab=upload"
-                className="inline-flex items-center gap-1.5 transition-colors hover:text-primary-600 dark:hover:text-primary-400"
-              >
-                <Upload className="h-4 w-4" /> Upload a file
-              </Link>
-              <Link
-                href={`/dashboard/new?url=${encodeURIComponent(DEMO_PROJECTS[0].url)}&title=${encodeURIComponent(DEMO_PROJECTS[0].title)}`}
-                className="inline-flex items-center gap-1.5 transition-colors hover:text-primary-600 dark:hover:text-primary-400"
-              >
-                <Sparkles className="h-4 w-4" /> Try a sample project
-              </Link>
-              <span className="inline-flex items-center gap-1.5 cursor-default">
-                <Upload className="h-4 w-4" /> Google Drive
-                <span className="rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
-                  Soon
-                </span>
-              </span>
-            </div>
           </div>
         </div>
       </Reveal>

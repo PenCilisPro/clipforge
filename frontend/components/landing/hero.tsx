@@ -57,7 +57,7 @@ export function Hero() {
             id="hero-intake"
             className="mt-10 w-full max-w-2xl rounded-full shadow-[0_16px_48px_-16px_rgba(0,0,0,0.5)]"
           >
-            <LinkField id="hero-url" intake={intake} />
+            <LinkField id="hero-url" intake={intake} shortcut />
           </motion.div>
 
           <motion.div

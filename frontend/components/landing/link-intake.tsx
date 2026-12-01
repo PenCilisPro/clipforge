@@ -2,10 +2,10 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { Plus } from "lucide-react";
 
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
+import { AttachMenu } from "@/components/attach-menu";
 
 /** Read by the New Project page to prefill the link after sign-in. */
 export const PENDING_URL_KEY = "cf_pending_url";
@@ -51,13 +51,15 @@ type LinkFieldProps = {
   intake: ReturnType<typeof useLinkIntake>;
   size?: "lg" | "md";
   className?: string;
+  /** Bind Ctrl/Cmd+U to upload (one field per page). */
+  shortcut?: boolean;
 };
 
 /**
  * The link field: an upload button leading, the URL input, and the submit
  * button trailing, all inside one pill.
  */
-export function LinkField({ id, intake, size = "lg", className }: LinkFieldProps) {
+export function LinkField({ id, intake, size = "lg", className, shortcut }: LinkFieldProps) {
   const lg = size === "lg";
   // The full hint doesn't fit beside the button on a phone.
   const [compact, setCompact] = useState(false);
@@ -77,18 +79,12 @@ export function LinkField({ id, intake, size = "lg", className }: LinkFieldProps
         className
       )}
     >
-      <button
-        type="button"
-        onClick={intake.upload}
-        aria-label="Upload a video file instead"
-        title="Upload a file"
-        className={cn(
-          "grid shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          lg ? "h-11 w-11 sm:h-12 sm:w-12" : "h-10 w-10"
-        )}
-      >
-        <Plus className="h-[18px] w-[18px]" strokeWidth={1.75} />
-      </button>
+      <AttachMenu
+        onUpload={intake.upload}
+        onPasteLink={intake.setUrl}
+        shortcut={shortcut}
+        className={lg ? "h-11 w-11 sm:h-12 sm:w-12" : "h-10 w-10"}
+      />
       <label htmlFor={id} className="sr-only">
         Video link
       </label>
