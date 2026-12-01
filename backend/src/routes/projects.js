@@ -1,7 +1,14 @@
 import { Router } from "express";
 import { z } from "zod";
 import { supabaseAdmin } from "../lib/supabase.js";
-import { remove as r2Remove, exists as r2Exists, objectSize, listByPrefix } from "../lib/r2.js";
+import {
+  remove as r2Remove,
+  exists as r2Exists,
+  objectSize,
+  listByPrefix,
+  presignGet,
+  r2Key,
+} from "../lib/r2.js";
 import { enqueuePipeline } from "../lib/queues.js";
 import { requireAuth } from "../middleware/auth.js";
 import { isProOrAdmin } from "../lib/tiers.js";
@@ -228,6 +235,48 @@ router.post("/api/projects", requireAuth, async (req, res, next) => {
   }
 });
 
+/**
+ * Best clip per project (highest virality score that has a thumbnail), with a
+ * short-lived signed thumbnail URL, for the dashboard project cards. Failures
+ * are swallowed: a missing cover must never break the project list.
+ */
+async function projectCovers(projects, userId) {
+  const covers = new Map();
+  const ids = projects.map((p) => p.id).slice(0, 60);
+  try {
+    const best = new Map();
+    for (let i = 0; i < ids.length; i += 30) {
+      const { data: clips, error } = await supabaseAdmin
+        .from("clips")
+        .select("id, project_id, user_id, virality_score, thumbnail_path")
+        .eq("user_id", userId)
+        .in("project_id", ids.slice(i, i + 30));
+      if (error) throw error;
+      for (const c of clips ?? []) {
+        // Only sign paths inside the caller's own folder.
+        if (typeof c.thumbnail_path !== "string" || !c.thumbnail_path.startsWith(`${userId}/`)) continue;
+        const cur = best.get(c.project_id);
+        if (!cur || (c.virality_score ?? -1) > (cur.virality_score ?? -1)) best.set(c.project_id, c);
+      }
+    }
+    await Promise.all(
+      [...best.values()].map(async (c) => {
+        const url = await presignGet(r2Key("assets", c.thumbnail_path), 60 * 60).catch(() => null);
+        if (url) {
+          covers.set(c.project_id, {
+            clip_id: c.id,
+            thumbnail_url: url,
+            score: c.virality_score != null ? Math.round(c.virality_score) : null,
+          });
+        }
+      })
+    );
+  } catch (err) {
+    console.warn("[projects] cover lookup failed:", err?.message ?? err);
+  }
+  return covers;
+}
+
 router.get("/api/projects", requireAuth, async (req, res, next) => {
   try {
     const { data, error } = await supabaseAdmin
@@ -236,7 +285,10 @@ router.get("/api/projects", requireAuth, async (req, res, next) => {
       .eq("user_id", req.user.id)
       .order("created_at", { ascending: false });
     if (error) throw error;
-    res.json({ projects: data });
+    const covers = await projectCovers(data ?? [], req.user.id);
+    res.json({
+      projects: (data ?? []).map((p) => ({ ...p, cover: covers.get(p.id) ?? null })),
+    });
   } catch (err) {
     next(err);
   }
