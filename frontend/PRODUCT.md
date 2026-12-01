@@ -8,7 +8,7 @@ web
 
 ## Users
 
-Primary: **clippers**, as confirmed by the owner. Inferred meaning (not yet confirmed in detail): people who cut other creators' long-form content (streams, podcasts, YouTube videos) into short vertical clips and post them, often at volume and across several accounts. When needs conflict, design favours this user.
+Primary: **clippers**, confirmed by the owner (2026-12-01): people who cut *other* creators' long-form content (streams, podcasts, YouTube videos) into short vertical clips and post them at volume, often across several accounts. When needs conflict, design favours this user.
 
 Secondary audiences named in existing landing copy: podcasters, streamers, educators, agencies and teams. They are supported but do not win ties.
 
@@ -18,7 +18,9 @@ ClipForge turns a long video (pasted link or uploaded file, up to 1 GB) into sho
 
 ## Positioning
 
-Undecided. The owner confirmed there is no distinct mechanism versus Opus Clip today; it does the same job. Future work must not claim a differentiator (price, speed, quality, "only", "first") until one is confirmed.
+**Built for clippers** (owner, 2026-12-01). Opus Clip is the reference competitor and does the same core job; ClipForge's angle is the clipper workflow: many sources in, many clips reviewed fast, posted across platforms and accounts.
+
+Limits on the claim: the angle is about who the product is shaped for, not a proven mechanism. Do not claim price, speed or quality superiority, "only" or "first". Do not claim multi-account posting per platform until the connections flow supports it (as of 2026-12-01 the connections page is organised one entry per platform; unverified whether several accounts per platform work).
 
 ## Operating Context
 
