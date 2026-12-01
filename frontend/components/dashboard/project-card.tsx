@@ -17,8 +17,27 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { StatusBadge } from "@/components/dashboard/status-badge";
+import { PlatformIcon, type Platform } from "@/components/landing/platform-icons";
 import { formatDateTime, formatDuration } from "@/lib/utils";
 import type { Project } from "@/lib/types";
+
+/** Which platform a source link came from, for the card's icon. */
+function sourcePlatform(url: string | null): Platform | null {
+  if (!url) return null;
+  try {
+    const host = new URL(url).hostname.replace(/^www\.|^m\./, "");
+    if (/(^|\.)youtube\.com$|^youtu\.be$/.test(host)) return url.includes("/shorts/") ? "shorts" : "youtube";
+    if (/(^|\.)twitch\.tv$/.test(host)) return "twitch";
+    if (/(^|\.)tiktok\.com$/.test(host)) return "tiktok";
+    if (/(^|\.)instagram\.com$/.test(host)) return "instagram";
+    if (/(^|\.)vimeo\.com$/.test(host)) return "vimeo";
+    if (/(^|\.)zoom\.us$/.test(host)) return "zoom";
+    if (/(^|\.)facebook\.com$|^fb\.watch$/.test(host)) return "facebook";
+  } catch {
+    // Not a URL: fall back to the generic icon.
+  }
+  return null;
+}
 
 export function ProjectCard({
   project,
@@ -29,6 +48,7 @@ export function ProjectCard({
 }) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const platform = project.source_type === "url" ? sourcePlatform(project.source_url) : null;
   const clipCount = (project as Project & { clips?: { count: number }[] })
     .clips?.[0]?.count;
 
@@ -52,8 +72,14 @@ export function ProjectCard({
         <Card className="h-full transition-all duration-300 group-hover:-translate-y-1 group-hover:border-primary-500/50 group-hover:shadow-lg group-hover:shadow-primary-500/10">
           <CardContent className="pt-5">
             <div className="flex items-start justify-between gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary-500/10 transition-colors group-hover:bg-primary-500/20">
-                <Film className="h-5 w-5 text-primary-500" />
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground transition-colors group-hover:text-foreground">
+                {platform ? (
+                  <PlatformIcon name={platform} className="h-5 w-5" />
+                ) : project.source_type === "upload" ? (
+                  <Upload className="h-5 w-5" />
+                ) : (
+                  <Film className="h-5 w-5" />
+                )}
               </div>
               <div
                 className="flex items-center gap-1"

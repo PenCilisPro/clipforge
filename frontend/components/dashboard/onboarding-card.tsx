@@ -108,7 +108,7 @@ export function OnboardingCard({
             </span>
             <div>
               <h2 className="text-sm font-semibold">
-                {allDone ? "You're all set 🎉" : "Welcome to ClipForge"}
+                {allDone ? "You're all set" : "Welcome to ClipForge"}
               </h2>
               <p className="text-xs text-muted-foreground">
                 {allDone
