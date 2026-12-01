@@ -151,12 +151,32 @@ export function ClipFrame({
   );
 }
 
-export function EditBay() {
+export type BayStage = "find" | "reframe" | "caption" | "schedule";
+
+/** Fraction of a 16:9 frame's width that a full-height 9:16 crop covers. */
+const CROP_W = (9 / 16) / (16 / 9);
+
+/**
+ * `stage` spotlights one part of the pipeline (others dim); `tick` drives the
+ * word-by-word caption highlight on the caption stage. Without a stage the
+ * whole bay renders evenly, as a still.
+ */
+export function EditBay({ stage, tick = 0 }: { stage?: BayStage; tick?: number } = {}) {
+  const dim = (on: boolean) =>
+    cn(
+      "transition-[opacity,filter] duration-500 ease-out",
+      stage && !on && "opacity-35 saturate-50"
+    );
   return (
     <div className="overflow-hidden rounded-3xl border border-white/[0.08] bg-[#111113] p-3 text-[#ededed] shadow-[0_40px_120px_-40px_rgba(0,0,0,0.8)] md:p-4">
       <div className="grid grid-cols-1 gap-3 md:gap-4 lg:grid-cols-[1.1fr_1fr]">
         {/* Source */}
-        <div className="flex min-w-0 flex-col rounded-2xl bg-[#18181a] p-3 md:p-4">
+        <div
+          className={cn(
+            "flex min-w-0 flex-col rounded-2xl bg-[#18181a] p-3 md:p-4",
+            dim(!stage || stage === "find" || stage === "reframe")
+          )}
+        >
           <div className="relative aspect-video overflow-hidden rounded-xl bg-[#1a1a1c]">
             <img
               src={stock("studioWide", 1200, 675, "crop=entropy")}
@@ -169,6 +189,18 @@ export function EditBay() {
             </span>
             <div className="absolute inset-x-3 bottom-3 h-1 rounded-full bg-white/25">
               <div className="h-full w-[23%] rounded-full bg-white" />
+            </div>
+            <div
+              aria-hidden
+              className={cn(
+                "absolute inset-y-0 rounded-md border-2 border-primary shadow-[0_0_0_100vmax_rgba(0,0,0,0.55)] transition-opacity duration-500",
+                stage === "reframe" ? "opacity-100" : "opacity-0"
+              )}
+              style={{ left: `${45 - (CROP_W * 100) / 2}%`, width: `${CROP_W * 100}%` }}
+            >
+              <span className="absolute left-1/2 top-2 -translate-x-1/2 rounded bg-primary px-1.5 py-0.5 font-mono text-[10px] text-white">
+                9:16
+              </span>
             </div>
           </div>
 
@@ -193,7 +225,10 @@ export function EditBay() {
             {MOMENTS.map((m) => (
               <span
                 key={m.n}
-                className="absolute inset-y-0 min-w-[10px] rounded-[3px] border border-primary bg-primary/30"
+                className={cn(
+                  "absolute inset-y-0 min-w-[10px] rounded-[3px] border border-primary transition-colors duration-500",
+                  stage === "find" ? "bg-primary/60" : "bg-primary/30"
+                )}
                 style={{
                   left: `${(m.start / SOURCE_SECONDS) * 100}%`,
                   width: `${((m.end - m.start) / SOURCE_SECONDS) * 100}%`,
@@ -210,11 +245,20 @@ export function EditBay() {
 
         {/* Clips */}
         <div className="flex min-w-0 flex-col rounded-2xl bg-[#18181a] p-3 md:p-4">
-          <div className="grid grid-cols-3 gap-2 md:gap-3">
+          <div
+            className={cn(
+              "grid grid-cols-3 gap-2 md:gap-3",
+              dim(!stage || stage === "reframe" || stage === "caption")
+            )}
+          >
             {MOMENTS.map((m) => (
               <div key={m.n} className="min-w-0">
                 <ClipFrame
-                  moment={m}
+                  moment={
+                    stage === "caption"
+                      ? { ...m, spoken: tick % m.words.length }
+                      : m
+                  }
                   captionClassName="text-[13px] sm:text-[17px]"
                 />
                 <p className="mt-2 truncate text-xs text-[#ededed] sm:text-[13px]">
@@ -226,7 +270,12 @@ export function EditBay() {
               </div>
             ))}
           </div>
-          <div className="mt-auto space-y-2 border-t border-white/[0.06] pt-3">
+          <div
+            className={cn(
+              "mt-auto space-y-2 border-t border-white/[0.06] pt-3",
+              dim(!stage || stage === "schedule")
+            )}
+          >
             {MOMENTS.map((m) => (
               <div
                 key={m.n}

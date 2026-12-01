@@ -9,6 +9,7 @@ import {
   Loader2,
   Pencil,
   Play,
+  VideoOff,
   RefreshCcw,
   XCircle,
 } from "lucide-react";
@@ -25,6 +26,8 @@ import { CAPTION_STYLES, type Clip } from "@/lib/types";
 
 export function ClipCard({ clip }: { clip: Clip }) {
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
+  // Playback lookup finished without a URL: stop the spinner, say so.
+  const [urlMissing, setUrlMissing] = useState(false);
   const [thumbUrl, setThumbUrl] = useState<string | null>(null);
   const [downloadLoading, setDownloadLoading] = useState(false);
   const [retryLoading, setRetryLoading] = useState(false);
@@ -74,6 +77,7 @@ export function ClipCard({ clip }: { clip: Clip }) {
       if (!cancelled) {
         setVideoUrl(data?.video_url ?? null);
         setThumbUrl(data?.thumbnail_url ?? null);
+        setUrlMissing(!data?.video_url);
       }
     }
 
@@ -184,6 +188,8 @@ export function ClipCard({ clip }: { clip: Clip }) {
             <span className="absolute left-1/2 top-1/2 grid h-12 w-12 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-black/45 text-white ring-1 ring-white/25 backdrop-blur-sm transition-[transform,background-color] duration-300 group-hover:scale-110 group-hover:bg-primary-500 group-focus-visible:bg-primary-500">
               {videoUrl ? (
                 <Play className="ml-0.5 h-5 w-5" fill="currentColor" />
+              ) : urlMissing ? (
+                <VideoOff className="h-5 w-5" aria-label="Preview unavailable" />
               ) : (
                 <Loader2 className="h-5 w-5 animate-spin" />
               )}

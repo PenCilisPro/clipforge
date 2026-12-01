@@ -29,6 +29,7 @@ import {
   where,
   type Firestore,
 } from "firebase/firestore";
+import { DEMO_MODE, demoAuth } from "@/lib/demo";
 
 /**
  * Firebase web client bootstrap.
@@ -70,7 +71,9 @@ function lazySingleton<T extends object>(factory: () => T): T {
   });
 }
 
-export const auth: Auth = lazySingleton(() => {
+export const auth: Auth = DEMO_MODE
+  ? (demoAuth as unknown as Auth)
+  : lazySingleton(() => {
   const a = getAuth(app);
   setPersistence(a, browserLocalPersistence).catch(() => {});
   return a;

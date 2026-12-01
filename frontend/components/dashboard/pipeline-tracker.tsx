@@ -57,9 +57,11 @@ export function PipelineTracker({
         : completed * stageFraction +
           (renderFraction ?? (stageState.some((s) => s.status === "active") ? stageFraction / 2 : 0));
 
+  // A finished project only shows the full tracker while something is
+  // actually running again (e.g. a re-render). "queued" on a done project
+  // means missing/stale job rows, not pending work.
   const visible =
-    projectStatus !== "done" ||
-    stageState.some((s) => s.status === "active" || s.status === "queued");
+    projectStatus !== "done" || stageState.some((s) => s.status === "active");
 
   if (!visible && projectStatus === "done") {
     return (

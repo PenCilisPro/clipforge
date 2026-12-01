@@ -212,3 +212,13 @@ row uuids are reused as Firebase uids so every foreign key stays valid.
 9. ✅ Delayed BullMQ publish jobs — YouTube Shorts (resumable upload), IG Reels (container flow), FB Reels, TikTok (PULL_FROM_URL); token refresh
 10. ✅ Credit system — `credits_remaining`, 1 credit per started minute, gate on project creation (Firestore transaction replaces the old SQL function)
 11. ✅ Caption customization — Classic / Karaoke / Bold Pop presets, cloud-rendered caption styles with `#FF5D1C` highlight default
+
+### UI demo mode (no Firebase, no backend)
+
+For UI work and screenshots, run the frontend with fixture data and a fake signed-in user:
+
+```bash
+cd frontend && npm run dev:demo
+```
+
+`NEXT_PUBLIC_DEMO_MODE=1` swaps Firebase Auth, Firestore reads and `apiFetch` for in-memory fixtures (`lib/demo.ts`, `lib/demo-data.ts`). Writes are accepted and discarded. It is hard-disabled in production builds.

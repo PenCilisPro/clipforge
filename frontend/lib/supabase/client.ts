@@ -26,6 +26,7 @@ import {
   setDoc,
   where,
 } from "firebase/firestore";
+import { DEMO_MODE, demoChannel, demoFrom } from "@/lib/demo";
 
 /**
  * Supabase-compatible browser client backed by Firebase.
@@ -432,10 +433,12 @@ function createClient() {
     },
 
     from(table: string) {
+      if (DEMO_MODE) return demoFrom(table) as unknown as ClientQuery;
       return new ClientQuery(table);
     },
 
     channel(name: string) {
+      if (DEMO_MODE) return demoChannel() as never;
       const listeners: { table: string; cb: () => void }[] = [];
       const unsubs: (() => void)[] = [];
       let removed = false;

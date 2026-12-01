@@ -109,9 +109,12 @@ export function ProjectCard({
               ) : (
                 <span />
               )}
-              <span className="rounded-full bg-black/55 backdrop-blur-sm">
-                <StatusBadge status={project.status} />
-              </span>
+              {/* "Done" is the normal state — only flag projects that need a look. */}
+              {project.status !== "done" && (
+                <span className="rounded-full bg-black/55 backdrop-blur-sm">
+                  <StatusBadge status={project.status} />
+                </span>
+              )}
             </div>
 
             {project.duration_seconds != null && (

@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/client";
+import { DEMO_MODE, demoApi } from "@/lib/demo";
 
 export const API_URL =
   process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
@@ -34,6 +35,13 @@ export async function apiFetch<T = unknown>(
   path: string,
   options: { method?: string; body?: unknown; timeoutMs?: number } = {}
 ): Promise<T> {
+  if (DEMO_MODE) {
+    try {
+      return (await demoApi(path, options.method)) as T;
+    } catch (e) {
+      throw new ApiError((e as Error).message, (e as { status?: number }).status ?? 500);
+    }
+  }
   const supabase = createClient();
 
   const method = options.method ?? "GET";

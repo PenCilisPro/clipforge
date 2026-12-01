@@ -20,7 +20,7 @@ ClipForge turns a long video (pasted link or uploaded file, up to 1 GB) into sho
 
 **Built for clippers** (owner, 2026-12-01). Opus Clip is the reference competitor and does the same core job; ClipForge's angle is the clipper workflow: many sources in, many clips reviewed fast, posted across platforms and accounts.
 
-Limits on the claim: the angle is about who the product is shaped for, not a proven mechanism. Do not claim price, speed or quality superiority, "only" or "first". Do not claim multi-account posting per platform until the connections flow supports it (as of 2026-12-01 the connections page is organised one entry per platform; unverified whether several accounts per platform work).
+Limits on the claim: the angle is about who the product is shaped for, not a proven mechanism. Do not claim price, speed or quality superiority, "only" or "first". The connections page offers "Add channel" per platform, so several accounts per platform appear supported in the UI (seen 2026-12-01); the backend publishing path for multiple accounts was not verified. Confirm before marketing copy claims multi-account posting.
 
 ## Operating Context
 

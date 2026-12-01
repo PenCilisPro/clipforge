@@ -14,8 +14,6 @@ import {
   MessageSquare,
   PlusCircle,
   ShieldCheck,
-  Sparkles,
-  Tag,
   X,
   Zap,
 } from "lucide-react";
@@ -89,15 +87,13 @@ export function DashboardShell({
               className={cn(
                 "flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors",
                 active
-                  ? "bg-primary-500/10 text-primary-600 dark:text-primary-400"
+                  ? "bg-foreground/[0.07] text-foreground"
                   : "text-muted-foreground hover:bg-accent hover:text-foreground"
               )}
+              aria-current={active ? "page" : undefined}
             >
-              <item.icon className="h-4 w-4" />
+              <item.icon className={cn("h-4 w-4", active && "text-primary-500")} />
               {item.label}
-              {active && (
-                <span className="ml-auto h-4 w-1 rounded-full bg-primary-500" />
-              )}
             </Link>
           );
         })}
@@ -201,10 +197,6 @@ export function DashboardShell({
             </button>
             <Logo href="/dashboard" className="md:hidden" />
           </div>
-          <div className="hidden items-center gap-2 text-sm text-muted-foreground md:flex">
-            <Sparkles className="h-4 w-4 text-primary-500" />
-            <span>Welcome back, {user.displayName.split(" ")[0]}</span>
-          </div>
           <div className="flex items-center gap-2">
             <Button
               asChild
@@ -218,18 +210,12 @@ export function DashboardShell({
                 <span className="tabular-nums">{profile.creditsRemaining}</span>
               </Link>
             </Button>
-            <Button asChild size="sm" className="hidden px-3 sm:inline-flex">
+            <Button asChild variant="outline" size="sm" className="hidden px-3 sm:inline-flex">
               <Link href="/dashboard/billing">
                 <PlusCircle className="h-4 w-4" /> Add credits
               </Link>
             </Button>
             <NotificationsBell />
-            <Button asChild variant="ghost" size="sm" className="hidden px-2 sm:inline-flex sm:px-3">
-              <Link href="/pricing">
-                <Tag className="h-4 w-4" />
-                <span className="hidden sm:inline">Pricing</span>
-              </Link>
-            </Button>
             <ThemeToggle />
             <UserMenu user={user} />
           </div>

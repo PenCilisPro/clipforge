@@ -2,7 +2,7 @@
 
 import { motion, useReducedMotion } from "framer-motion";
 
-import { EditBay } from "@/components/landing/edit-bay";
+import { HeroDemo } from "@/components/landing/hero-demo";
 import { LinkField, useLinkIntake } from "@/components/landing/link-intake";
 import { PlatformIcon, type Platform } from "@/components/landing/platform-icons";
 
@@ -37,16 +37,19 @@ export function Hero() {
           >
             Long videos in.
             <br />
-            <span className="text-primary">Ready-to-post clips out.</span>
+            <span className="mt-2 inline-block rounded-full bg-primary/[0.14] px-[0.32em] pb-[0.06em] ring-1 ring-inset ring-primary/40">
+              Postable clips
+            </span>{" "}
+            out.
           </motion.h1>
 
           <motion.p
             {...enter(0.05)}
             className="mt-6 max-w-2xl text-lg leading-8 text-muted-foreground md:text-xl"
           >
-            Paste a podcast, webinar or YouTube link. ClipForge picks the best
-            moments, reframes them to 9:16, adds word-by-word captions and
-            schedules them for you.
+            Built for clippers. Paste a stream, podcast or YouTube link and get
+            back a batch of scored 9:16 clips with word-by-word captions,
+            ready to queue for TikTok, Reels and Shorts.
           </motion.p>
 
           <motion.div
@@ -80,7 +83,7 @@ export function Hero() {
               })}
           className="mx-auto mt-16 max-w-[1200px] md:mt-20"
         >
-          <EditBay />
+          <HeroDemo />
         </motion.div>
       </div>
     </section>

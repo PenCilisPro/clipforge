@@ -34,7 +34,6 @@ import {
 import { auth } from "@/lib/firebase";
 import { apiFetch } from "@/lib/api";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ProjectCard } from "@/components/dashboard/project-card";
 import { OnboardingCard } from "@/components/dashboard/onboarding-card";
@@ -96,6 +95,7 @@ export default function DashboardHome() {
   const [userId, setUserId] = useState<string | null>(null);
   const [plan, setPlan] = useState<string>("free");
   const [projects, setProjects] = useState<Project[] | null>(null);
+  const [projectFilter, setProjectFilter] = useState<"all" | "working" | "failed">("all");
   const [url, setUrl] = useState("");
   const [mode, setMode] = useState<"clips" | "transcript">("clips");
   const [promoHidden, setPromoHidden] = useState(true);
@@ -265,10 +265,53 @@ export default function DashboardHome() {
   // marketing sections (recipes, demos) step aside once they've shipped.
   const veteran = (projects?.length ?? 0) > 0;
 
+  // Status filter: at volume the question is "what still needs me?"
+  const projectCounts = {
+    all: projects?.length ?? 0,
+    working: projects?.filter((p) => p.status === "processing" || p.status === "pending").length ?? 0,
+    failed: projects?.filter((p) => p.status === "failed").length ?? 0,
+  };
+  const visibleProjects =
+    projects?.filter((p) =>
+      projectFilter === "all"
+        ? true
+        : projectFilter === "failed"
+          ? p.status === "failed"
+          : p.status === "processing" || p.status === "pending"
+    ) ?? null;
+
   const projectsBlock = (
     <section>
-      <div className="flex items-center justify-between">
-        <h2 className="text-sm font-semibold text-muted-foreground">Your projects</h2>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-lg font-semibold tracking-tight">Projects</h2>
+        {projects && projects.length > 0 && (
+          <div role="group" aria-label="Filter projects" className="flex gap-1 text-sm">
+            {(
+              [
+                ["all", "All"],
+                ["working", "In progress"],
+                ["failed", "Failed"],
+              ] as const
+            ).map(([key, label]) =>
+              key !== "all" && projectCounts[key] === 0 ? null : (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={projectFilter === key}
+                  onClick={() => setProjectFilter(key)}
+                  className={cn(
+                    "rounded-full px-3 py-1 transition-colors",
+                    projectFilter === key
+                      ? "bg-foreground/[0.08] text-foreground"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  {label} <span className="tabular-nums text-muted-foreground">{projectCounts[key]}</span>
+                </button>
+              )
+            )}
+          </div>
+        )}
       </div>
       {projects === null ? (
         <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -289,8 +332,8 @@ export default function DashboardHome() {
         )
       ) : (
         <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {projects.map((project, i) => (
-            <Reveal key={project.id} delay={i * 0.05}>
+          {(visibleProjects ?? []).map((project, i) => (
+            <Reveal key={project.id} delay={Math.min(i, 6) * 0.05}>
               <ProjectCard
                 project={project}
                 onDeleted={(id) =>
@@ -314,7 +357,7 @@ export default function DashboardHome() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, height: 0 }}
             transition={{ duration: 0.3 }}
-            className="relative overflow-hidden rounded-xl border border-primary-500/30 bg-primary-500/[0.06] py-3 pl-4 pr-10"
+            className="relative overflow-hidden rounded-xl border bg-card py-3 pl-4 pr-10"
           >
             <Link
               href="/dashboard/assistant"
@@ -410,32 +453,33 @@ export default function DashboardHome() {
             )}
           </div>
 
-          <div className="rounded-2xl border bg-card p-4 shadow-sm">
+          <div>
             <form
-              className="flex flex-col gap-2 sm:flex-row"
+              className="flex items-center gap-2 rounded-full border bg-card p-1.5 pl-4 shadow-[0_16px_48px_-20px_rgba(0,0,0,0.6)] transition-colors focus-within:border-foreground/25"
               onSubmit={(e) => {
                 e.preventDefault();
                 createFromUrl();
               }}
             >
-              <div className="relative flex-1">
-                <Link2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  ref={urlInputRef}
-                  type="url"
-                  value={url}
-                  onChange={(e) => setUrl(e.target.value)}
-                  placeholder="Paste a YouTube, Twitch or podcast link"
-                  className="h-11 pl-9"
-                  required
-                />
-              </div>
-              <Button type="submit" size="lg" className="h-11">
-                <Sparkles />
-                {mode === "transcript" ? "Transcribe in 1 click" : "Get clips in 1 click"}
+              <Link2 aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground" />
+              <label htmlFor="home-url" className="sr-only">
+                Video link
+              </label>
+              <input
+                id="home-url"
+                ref={urlInputRef}
+                type="url"
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+                placeholder="Paste a YouTube, Twitch or podcast link"
+                className="h-11 min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-muted-foreground"
+                required
+              />
+              <Button type="submit" size="lg" className="h-11 shrink-0 rounded-full px-5">
+                {mode === "transcript" ? "Transcribe" : "Get clips"}
               </Button>
             </form>
-            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-muted-foreground">
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-sm text-muted-foreground">
               <Link
                 href="/dashboard/new?tab=upload"
                 className="inline-flex items-center gap-1.5 transition-colors hover:text-primary-600 dark:hover:text-primary-400"
@@ -495,7 +539,7 @@ export default function DashboardHome() {
                 )}
                 title={chip.description}
               >
-                <chip.icon className="h-3.5 w-3.5 text-primary-500" />
+                <chip.icon className="h-3.5 w-3.5" />
                 {chip.label}
                 {!chip.href && (
                   <span className="rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
