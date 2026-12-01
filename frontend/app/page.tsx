@@ -9,6 +9,7 @@ import { Testimonials } from "@/components/landing/testimonials";
 import { Faq } from "@/components/landing/faq";
 import { FinalCta } from "@/components/landing/final-cta";
 import { Footer } from "@/components/landing/footer";
+import { LinkDock } from "@/components/landing/link-dock";
 
 export default function LandingPage() {
   return (
@@ -26,6 +27,7 @@ export default function LandingPage() {
         <FinalCta />
       </main>
       <Footer />
+      <LinkDock />
     </div>
   );
 }

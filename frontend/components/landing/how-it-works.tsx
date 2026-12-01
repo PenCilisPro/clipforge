@@ -66,7 +66,7 @@ function RenderVisual() {
           moment={m}
           width={200}
           className="h-[136px] w-auto rounded-lg"
-          captionClassName="text-[10px]"
+          captionClassName="text-[11px]"
         />
       ))}
     </div>
@@ -134,7 +134,6 @@ export function HowItWorks() {
       <div className="container">
         <SectionHeading
           center
-          eyebrow="How it works"
           title="From a link to a scheduled post in four steps"
           description="No timeline editing and nothing to install. Paste a link and follow the clip through the pipeline."
         />

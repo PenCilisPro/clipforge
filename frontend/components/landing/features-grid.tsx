@@ -40,13 +40,13 @@ function MediaCard({
 /** Ranked moments, best first. */
 function MomentsMedia() {
   return (
-    <div className="absolute inset-0 flex flex-col justify-center gap-2 p-6 md:p-8">
+    <div className="absolute inset-0 flex flex-col justify-center divide-y divide-white/[0.06] p-6 md:p-8">
       {MOMENTS.map((m, i) => (
         <div
           key={m.n}
           className={cn(
-            "flex items-center gap-3 rounded-xl border border-white/[0.06] p-2 pr-4 sm:gap-4",
-            i === 0 ? "bg-white/[0.06]" : "bg-white/[0.02]"
+            "flex items-center gap-3 rounded-lg px-2 py-3 sm:gap-4",
+            i === 0 && "bg-white/[0.05]"
           )}
         >
           <img
@@ -122,7 +122,7 @@ function ReframeMedia() {
         <div className="absolute inset-y-0 left-0 w-[30%] bg-black/65" />
         <div className="absolute inset-y-0 right-0 w-[38.4%] bg-black/65" />
         <div className="absolute inset-y-0 left-[30%] w-[31.6%] rounded-sm border-2 border-primary" />
-        <span className="absolute bottom-2 left-[30%] ml-2 rounded bg-black/70 px-1.5 py-0.5 font-mono text-[10px] text-white">
+        <span className="absolute bottom-2 left-[30%] ml-2 rounded bg-black/70 px-1.5 py-0.5 font-mono text-[11px] text-white">
           1080×1920
         </span>
       </div>
@@ -160,7 +160,7 @@ function ScheduleMedia() {
                 />
                 <div className="mt-1.5 flex items-center justify-between">
                   <PlatformIcon name={post.p} className="h-3 w-3 text-[#ededed]" />
-                  <span className="font-mono text-[10px] text-[#a1a1a6]">{post.t}</span>
+                  <span className="font-mono text-[11px] text-[#a1a1a6]">{post.t}</span>
                 </div>
               </div>
             );
@@ -192,7 +192,6 @@ export function FeaturesGrid() {
       <div className="container">
         <SectionHeading
           center
-          eyebrow="Features"
           title="Everything between the upload and the post"
           description="One pipeline from raw footage to scheduled posts, built for podcasters, streamers and content teams."
         />
@@ -224,21 +223,19 @@ export function FeaturesGrid() {
           </MediaCard>
         </div>
 
-        <div className="mt-4 grid gap-4 md:grid-cols-2">
-          {SMALL.map((f) => (
-            <FadeIn key={f.title}>
-              <div className="flex h-full gap-4 rounded-3xl border bg-card p-6 md:p-8">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary"><f.icon className="h-5 w-5" strokeWidth={2} /></span>
-                <div>
-                  <h3 className="text-lg font-semibold">{f.title}</h3>
-                  <p className="mt-2 text-sm leading-6 text-muted-foreground">
-                    {f.description}
-                  </p>
-                </div>
+        <FadeIn className="mt-10 grid gap-8 md:grid-cols-2 md:gap-0 md:divide-x">
+          {SMALL.map((f, i) => (
+            <div key={f.title} className={cn("flex gap-4", i === 0 ? "md:pr-10" : "md:pl-10")}>
+              <f.icon className="mt-0.5 h-5 w-5 shrink-0 text-primary" strokeWidth={2} />
+              <div>
+                <h3 className="text-lg font-semibold">{f.title}</h3>
+                <p className="mt-2 max-w-md text-[15px] leading-6 text-muted-foreground">
+                  {f.description}
+                </p>
               </div>
-            </FadeIn>
+            </div>
           ))}
-        </div>
+        </FadeIn>
       </div>
     </section>
   );

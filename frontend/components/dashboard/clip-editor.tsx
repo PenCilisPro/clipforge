@@ -18,6 +18,8 @@ import { useRouter } from "next/navigation";
 import {
   ChevronDown,
   ChevronLeft,
+  Columns2,
+  Copy,
   Contrast,
   Droplets,
   FlipHorizontal2,
@@ -41,11 +43,14 @@ import {
   Trash2,
   Type as TypeIcon,
   Undo2,
+  Upload,
   Volume2,
   VolumeX,
   ZoomIn,
   ZoomOut,
   Music as MusicIcon,
+  Stamp,
+  type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -57,6 +62,7 @@ import { clamp, cuesFromTranscript, MIN_CLIP_SECONDS } from "@/lib/timeline";
 import { CAPTION_ANIMS, wordAnimStyle, type CaptionAnimId } from "@/lib/caption-anim";
 import { cn, uuid } from "@/lib/utils";
 import { ClipTimeline } from "@/components/dashboard/clip-timeline";
+import { useFilmstrip } from "@/components/dashboard/use-filmstrip";
 
 type Tab = "frame" | "text" | "brand" | "music";
 type CaptionPosition = "top" | "middle" | "bottom";
@@ -194,10 +200,7 @@ function CollapsibleSection({ title, children }: { title: string; children: Reac
         onClick={() => setOpen((v) => !v)}
         className="flex w-full items-center justify-between py-2.5 text-left transition-colors hover:text-white"
       >
-        <span className="flex items-center gap-2 text-[13px] font-bold uppercase tracking-widest text-zinc-200">
-          <span className="h-3 w-[3px] rounded-full bg-gradient-to-b from-[#ff7029] to-[#ff8a3d]" />
-          {title}
-        </span>
+        <span className="text-[13px] font-semibold text-zinc-200">{title}</span>
         <ChevronDown
           className={cn(
             "h-4 w-4 text-zinc-400 transition-transform duration-200",
@@ -207,6 +210,40 @@ function CollapsibleSection({ title, children }: { title: string; children: Reac
       </button>
       {open && <div className="space-y-5 pt-1">{children}</div>}
     </div>
+  );
+}
+
+const RAIL: { key: Tab; label: string; title: string; icon: LucideIcon }[] = [
+  { key: "frame", label: "Frame", title: "Frame and canvas", icon: FrameIcon },
+  { key: "text", label: "Text", title: "Captions and text", icon: TypeIcon },
+  { key: "music", label: "Audio", title: "Music", icon: MusicIcon },
+  { key: "brand", label: "Brand", title: "Brand", icon: Stamp },
+];
+
+/** Icon-only timeline tool with a tooltip that names the action and key. */
+function ToolButton({
+  label,
+  shortcut,
+  onClick,
+  disabled,
+  children,
+}: {
+  label: string;
+  shortcut?: string;
+  onClick: () => void;
+  disabled?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={shortcut ? `${label} (${shortcut})` : label}
+      title={shortcut ? `${label}  ${shortcut}` : label}
+      className="grid h-8 w-8 place-items-center rounded-md text-zinc-300 transition-colors hover:bg-white/[0.07] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-35"
+    >
+      {children}
+    </button>
   );
 }
 
@@ -1434,10 +1471,17 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
    *  and in the render. */
   const previewScale = canvasPx.w > 0 ? canvasPx.w / dims.w : 0.25;
 
+  // Timeline tracks: caption segments (clip-relative) and a filmstrip.
+  const timelineCaptions = useMemo(
+    () => displayCues.map((c) => ({ start: c.start, end: c.end, text: c.text })),
+    [displayCues]
+  );
+  const filmstrip = useFilmstrip(previewSrc, startTime, endTime);
+
   // ---------- Render ----------
   if (loading) {
     return (
-      <div className="flex h-screen items-center justify-center bg-[#0b0b0f] text-zinc-400">
+      <div className="flex h-screen items-center justify-center bg-background text-zinc-400">
         <div className="flex items-center gap-3 rounded-full border border-white/10 bg-white/[0.03] px-5 py-2.5 text-sm shadow-2xl backdrop-blur">
           <span className="h-4 w-4 animate-spin rounded-full border-2 border-primary-500/30 border-t-primary-400" />
           Loading editor…
@@ -1448,11 +1492,11 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
 
   if (!clip) {
     return (
-      <div className="flex h-screen flex-col items-center justify-center gap-4 bg-[#0b0b0f]">
+      <div className="flex h-screen flex-col items-center justify-center gap-4 bg-background">
         <p className="text-sm text-zinc-400">Clip not found</p>
         <Link
           href={`/dashboard/projects/${projectId}`}
-          className="rounded-full bg-gradient-to-r from-[#ff7029] to-[#ff8a3d] px-5 py-2 text-sm font-semibold text-white shadow-lg shadow-primary-500/25 transition-all hover:shadow-primary-500/40 hover:brightness-110"
+          className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-600"
         >
           Back to project
         </Link>
@@ -1467,78 +1511,1127 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-[#0b0b0f] text-zinc-100">
       {/* ---------- Top bar ---------- */}
-      <header className="flex items-center justify-between gap-4 border-b border-white/[0.06] bg-gradient-to-b from-white/[0.045] to-transparent px-5 pb-3 pt-4">
-        <div className="flex min-w-0 items-start gap-2">
-          <Link
-            href={`/dashboard/projects/${projectId}`}
-            aria-label="Back to project"
-            className="mt-1 rounded-md p-1 text-zinc-400 hover:bg-white/10 hover:text-white"
-          >
-            <ChevronLeft className="h-5 w-5" />
-          </Link>
-          <div className="min-w-0">
-            <input
-              value={name}
-              onChange={(e) => {
-                nameDirtyRef.current = true;
-                setName(e.target.value);
-              }}
-              placeholder="Name this clip (used as the file name)"
-              className="w-72 max-w-full rounded-md border-b border-transparent bg-transparent px-1 py-0.5 text-[15px] font-medium text-zinc-100 outline-none transition-colors placeholder:text-zinc-500 hover:border-white/10 focus:border-primary-500/50 focus:bg-white/[0.03]"
-            />
-            <div className="mt-0.5 flex items-center gap-1.5 text-xs text-zinc-500">
-              <span className="max-w-56 truncate">{sourceName}</span>
-              <span>·</span>
-              <span>
-                {dims.w} × {dims.h}
-              </span>
-              <span>·</span>
-              <span>{formatShort(clipDuration)}</span>
-              <span>·</span>
-              <Link
-                href={`/dashboard/projects/${projectId}`}
-                className="text-primary-400 hover:text-primary-300"
-              >
-                Replace
-              </Link>
-            </div>
+      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-border bg-card px-2 sm:px-3">
+        <Link
+          href={`/dashboard/projects/${projectId}`}
+          aria-label="Back to project"
+          title="Back to project"
+          className="grid h-8 w-8 place-items-center rounded-md text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-white"
+        >
+          <ChevronLeft className="h-5 w-5" />
+        </Link>
+        <span className="h-5 w-px bg-border" aria-hidden />
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          <label htmlFor="clip-name" className="sr-only">
+            Clip name
+          </label>
+          <input
+            id="clip-name"
+            value={name}
+            onChange={(e) => {
+              nameDirtyRef.current = true;
+              setName(e.target.value);
+            }}
+            placeholder="Name this clip (used as the file name)"
+            className="h-8 w-64 min-w-0 max-w-full rounded-md border border-transparent bg-transparent px-2 text-sm font-medium text-zinc-100 outline-none transition-colors placeholder:text-zinc-400 hover:border-white/10 focus:border-primary/60 focus:bg-white/[0.03]"
+          />
+          <div className="hidden min-w-0 items-center gap-1.5 text-xs text-zinc-400 lg:flex">
+            <span className="max-w-56 truncate">{sourceName}</span>
+            <span aria-hidden>·</span>
+            <span className="tabular-nums">{formatShort(clipDuration)}</span>
+            <span aria-hidden>·</span>
+            <Link
+              href={`/dashboard/projects/${projectId}`}
+              className="text-zinc-400 underline-offset-4 hover:text-white hover:underline"
+            >
+              Replace
+            </Link>
           </div>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2">
           {clip.status === "queued" && !saving && (
-            <span className="hidden items-center gap-1.5 text-xs text-primary-300 sm:flex">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" /> Rendering…
+            <span className="hidden items-center gap-1.5 text-xs text-zinc-400 sm:flex">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" /> Rendering…
             </span>
           )}
           <button
-            onClick={() => void save()}
-            disabled={saving}
-            className="rounded-full bg-gradient-to-r from-[#ff7029] to-[#ff8a3d] px-5 py-2 text-sm font-semibold text-white shadow-lg shadow-primary-500/25 transition-all hover:shadow-primary-500/40 hover:brightness-110 disabled:opacity-60"
-          >
-            {saving ? "Saving…" : "Render & save"}
-          </button>
-          <button
             onClick={toggleFullscreen}
             aria-label="Toggle fullscreen"
-            className="rounded-full border border-white/10 bg-white/[0.04] p-2 text-zinc-300 backdrop-blur transition-colors hover:bg-white/10 hover:text-white"
+            title={fullscreen ? "Exit fullscreen" : "Fullscreen"}
+            className="grid h-8 w-8 place-items-center rounded-md text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-white"
           >
             {fullscreen ? <Minimize className="h-4 w-4" /> : <Maximize className="h-4 w-4" />}
+          </button>
+          <button
+            onClick={() => void save()}
+            disabled={saving}
+            className="inline-flex h-8 items-center gap-2 rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+          >
+            {saving ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" /> Saving…
+              </>
+            ) : (
+              <>
+                <Upload className="h-4 w-4" />
+                <span className="sm:hidden">Save</span>
+                <span className="hidden sm:inline">Render &amp; save</span>
+              </>
+            )}
           </button>
         </div>
       </header>
 
-
-      {/* ---------- Main: preview + right panel (stacks on mobile) ---------- */}
+      {/* ---------- Main: rail + panel | preview (stacks on mobile) ---------- */}
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+        {/* Tool rail */}
+        <nav
+          aria-label="Editor tools"
+          className="order-2 flex shrink-0 gap-1 border-t border-border bg-card p-1.5 md:order-1 md:w-[68px] md:flex-col md:border-r md:border-t-0 md:py-2"
+        >
+          {RAIL.map(({ key, label, icon: Icon }) => (
+            <button
+              key={key}
+              onClick={() => {
+                setTab(key);
+                if (key === "music" && musicTracks === null) void loadMusicCatalog(musicTabMood);
+              }}
+              aria-pressed={tab === key}
+              className={cn(
+                "flex flex-1 flex-col items-center justify-center gap-1 rounded-md py-2 text-[11px] font-medium transition-colors md:flex-none",
+                tab === key
+                  ? "bg-white/[0.07] text-white"
+                  : "text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
+              )}
+            >
+              <Icon className={cn("h-5 w-5", tab === key && "text-primary")} strokeWidth={1.75} />
+              {label}
+            </button>
+          ))}
+        </nav>
+
+        {/* ---------- Tool panel ---------- */}
+        <aside className="order-3 flex max-h-[32vh] w-full shrink-0 flex-col overflow-hidden border-t border-border bg-card md:order-2 md:max-h-none md:w-[340px] md:border-r md:border-t-0">
+          <div className="hidden h-11 shrink-0 items-center border-b border-border px-4 md:flex">
+            <h2 className="text-sm font-semibold text-zinc-100">
+              {RAIL.find((r) => r.key === tab)?.title}
+            </h2>
+          </div>
+          {/* pushHistory on capture: every panel button/slider/picker press
+              snapshots the pre-change state (deduped inside pushHistory). */}
+          <div
+            className="min-h-0 flex-1 overflow-y-auto px-4 py-4"
+            onPointerDownCapture={pushHistory}
+          >
+            {tab === "frame" && (
+              <div className="space-y-5">
+                <div>
+                  <p className="pb-2 text-xs font-medium text-zinc-400">
+                    Platform
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {PLATFORMS.map((p, i) => {
+                      const selected = aspect === p.key;
+                      const first = i === 0 || PLATFORMS[i - 1].key !== p.key;
+                      return first ? (
+                        <button
+                          key={p.label}
+                          onClick={() => setAspect(p.key)}
+                          className={cn(
+                            "rounded-xl border p-3 text-left transition-colors",
+                            selected
+                              ? "border-primary-500 bg-primary-500/10"
+                              : "border-white/10 bg-white/[0.03] hover:border-white/20"
+                          )}
+                        >
+                          <span className="block text-sm font-medium">{p.label}</span>
+                          <span className="mt-1 flex items-center gap-1.5 text-[11px] text-zinc-400">
+                            <span
+                              className={cn(
+                                "inline-block border border-current",
+                                p.key === "9:16"
+                                  ? "h-3 w-1.5"
+                                  : p.key === "16:9"
+                                    ? "h-1.5 w-3"
+                                    : "h-2.5 w-2.5"
+                              )}
+                            />
+                            {p.ratio}
+                          </span>
+                        </button>
+                      ) : (
+                        <span key={p.label} className="hidden" aria-hidden />
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <p className="pb-2 text-xs font-medium text-zinc-400">
+                    Fit ({aspect})
+                  </p>
+                  <div className="grid grid-cols-4 gap-2">
+                    {(
+                      [
+                        { key: "blur", label: "Blur fill", fit: "contain", blur: true },
+                        { key: "crop", label: "Crop fill", fit: "cover", blur: false },
+                        { key: "bars", label: "Black bars", fit: "contain", blur: false },
+                      ] as const
+                    ).map(({ key, label, fit, blur: b }) => {
+                      const selected = videoFit === fit && blur === b;
+                      return (
+                        <button
+                          key={key}
+                          onClick={() => {
+                            setVideoFit(fit);
+                            setBlur(b);
+                          }}
+                          className="group text-center"
+                        >
+                          <span
+                            className={cn(
+                              "mb-1.5 block h-14 w-full overflow-hidden rounded-lg border p-1",
+                              selected
+                                ? "border-primary-500"
+                                : "border-white/10 group-hover:border-white/25"
+                            )}
+                          >
+                            <span
+                              className={cn(
+                                "block h-full w-full rounded-sm",
+                                fit === "cover"
+                                  ? "bg-zinc-600"
+                                  : b
+                                    ? "bg-zinc-700 ring-2 ring-zinc-500 ring-inset"
+                                    : "bg-black ring-2 ring-zinc-600 ring-inset"
+                              )}
+                            />
+                          </span>
+                          <span className="block text-[11px] leading-tight text-zinc-400">
+                            {label}
+                          </span>
+                        </button>
+                      );
+                    })}
+                    <button
+                      disabled
+                      title="Coming soon"
+                      className="group cursor-not-allowed text-center opacity-50"
+                    >
+                      <span className="mb-1.5 block h-14 w-full overflow-hidden rounded-lg border border-white/10 p-1">
+                        <span className="flex h-full w-full items-center justify-center rounded-sm bg-zinc-800 text-zinc-400">
+                          <Columns2 className="h-4 w-4" />
+                        </span>
+                      </span>
+                      <span className="block text-[11px] leading-tight text-zinc-400">
+                        Split screen
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex overflow-hidden rounded-lg border border-white/10">
+                    {(["Fill bars", "Whole frame"] as const).map((label, i) => {
+                      const selected = i === 0 ? videoFit === "contain" : videoFit === "cover";
+                      return (
+                        <button
+                          key={label}
+                          onClick={() => setVideoFit(i === 0 ? "contain" : "cover")}
+                          className={cn(
+                            "flex-1 py-2 text-xs font-medium transition-colors",
+                            selected ? "bg-white/10 text-white" : "text-zinc-400 hover:bg-white/5"
+                          )}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-baseline justify-between pb-2">
+                    <p className="text-xs font-medium text-zinc-400">
+                      Zoom & pan
+                    </p>
+                    <span className="text-[11px] tabular-nums text-zinc-400">{videoScale}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={50}
+                    max={300}
+                    step={5}
+                    value={videoScale}
+                    onChange={(e) => setVideoScale(Number(e.target.value))}
+                    className="h-1 w-full accent-primary-500"
+                    aria-label="Video zoom"
+                  />
+                  <div className="flex items-center justify-between pt-1.5">
+                    <p className="text-xs text-zinc-400">
+                      {videoScale === 100
+                        ? "Zoom in, then drag the video on the canvas to move it"
+                        : "Drag the video on the canvas to move it"}
+                    </p>
+                    <button
+                      onClick={() => {
+                        setVideoScale(100);
+                        setVideoX(0);
+                        setVideoY(0);
+                      }}
+                      disabled={videoScale === 100 && videoX === 0 && videoY === 0}
+                      className="ml-2 shrink-0 rounded-md bg-white/10 px-2 py-0.5 text-[11px] font-medium text-zinc-200 hover:bg-white/15 disabled:opacity-40"
+                    >
+                      Reset
+                    </button>
+                  </div>
+                </div>
+
+                {/* CapCut-style Adjust: volume (all providers) + rotate/flip/color */}
+                <div className="border-t border-white/10 pt-4">
+                  <div className="flex items-center justify-between pb-3">
+                    <p className="flex items-center gap-1.5 text-xs font-medium text-zinc-400">
+                      <SlidersHorizontal className="h-3.5 w-3.5" /> Adjust
+                    </p>
+                    <button
+                      onClick={() => {
+                        setVideoVolume(1);
+                        setVideoRotate(0);
+                        setVideoFlip("none");
+                        setVideoBrightness(0);
+                        setVideoContrast(0);
+                        setVideoSaturation(0);
+                      }}
+                      disabled={
+                        videoVolume === 1 &&
+                        videoRotate === 0 &&
+                        videoFlip === "none" &&
+                        videoBrightness === 0 &&
+                        videoContrast === 0 &&
+                        videoSaturation === 0
+                      }
+                      className="rounded-md bg-white/10 px-2 py-0.5 text-[11px] font-medium text-zinc-200 hover:bg-white/15 disabled:opacity-40"
+                    >
+                      Reset all
+                    </button>
+                  </div>
+
+                  <div className="space-y-4">
+                    {/* Volume + mute */}
+                    <div>
+                      <div className="flex items-center gap-2 pb-2">
+                        <button
+                          onClick={() => setVideoVolume((v) => (v === 0 ? 1 : 0))}
+                          aria-label={videoVolume === 0 ? "Unmute video" : "Mute video"}
+                          className="rounded-md p-1 text-zinc-400 hover:bg-white/10 hover:text-white"
+                        >
+                          {videoVolume === 0 ? (
+                            <VolumeX className="h-3.5 w-3.5" />
+                          ) : (
+                            <Volume2 className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                        <span className="text-xs text-zinc-300">Volume</span>
+                        <span className="ml-auto text-[11px] tabular-nums text-zinc-400">
+                          {Math.round(videoVolume * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={200}
+                        step={5}
+                        value={Math.round(videoVolume * 100)}
+                        onChange={(e) => setVideoVolume(Number(e.target.value) / 100)}
+                        className="h-1 w-full accent-primary-500"
+                        aria-label="Video volume"
+                      />
+                    </div>
+
+                    {/* Rotate + flip */}
+                    <div>
+                      <p className="pb-2 text-xs text-zinc-300">Rotate & flip</p>
+                      <div className="grid grid-cols-4 gap-1.5">
+                        <button
+                          onClick={() => setVideoRotate((r) => (r + 270) % 360)}
+                          className={cn(
+                            "flex items-center justify-center gap-1 rounded-lg border py-2 text-[11px] transition-colors",
+                            videoRotate === 90
+                              ? "border-primary-500/70 bg-primary-500/15 text-white"
+                              : "border-white/10 text-zinc-400 hover:bg-white/5"
+                          )}
+                          title="Rotate 90° counter-clockwise"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" /> 90°
+                        </button>
+                        <button
+                          onClick={() => setVideoRotate((r) => (r + 90) % 360)}
+                          className={cn(
+                            "flex items-center justify-center gap-1 rounded-lg border py-2 text-[11px] transition-colors",
+                            videoRotate === 270
+                              ? "border-primary-500/70 bg-primary-500/15 text-white"
+                              : "border-white/10 text-zinc-400 hover:bg-white/5"
+                          )}
+                          title="Rotate 90° clockwise"
+                        >
+                          <RotateCw className="h-3.5 w-3.5" /> 90°
+                        </button>
+                        <button
+                          onClick={() => setVideoFlip((f) => (f === "h" ? "none" : "h"))}
+                          className={cn(
+                            "flex items-center justify-center gap-1 rounded-lg border py-2 text-[11px] transition-colors",
+                            videoFlip === "h"
+                              ? "border-primary-500/70 bg-primary-500/15 text-white"
+                              : "border-white/10 text-zinc-400 hover:bg-white/5"
+                          )}
+                          title="Flip horizontally"
+                        >
+                          <FlipHorizontal2 className="h-3.5 w-3.5" /> Flip
+                        </button>
+                        <button
+                          onClick={() => setVideoFlip((f) => (f === "v" ? "none" : "v"))}
+                          className={cn(
+                            "flex items-center justify-center gap-1 rounded-lg border py-2 text-[11px] transition-colors",
+                            videoFlip === "v"
+                              ? "border-primary-500/70 bg-primary-500/15 text-white"
+                              : "border-white/10 text-zinc-400 hover:bg-white/5"
+                          )}
+                          title="Flip vertically"
+                        >
+                          <FlipVertical2 className="h-3.5 w-3.5" /> Flip
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Color adjust sliders */}
+                    <div className="space-y-3">
+                      {(
+                        [
+                          { label: "Brightness", icon: Sun, value: videoBrightness, set: setVideoBrightness, min: -50, max: 50 },
+                          { label: "Contrast", icon: Contrast, value: videoContrast, set: setVideoContrast, min: -50, max: 50 },
+                          { label: "Saturation", icon: Droplets, value: videoSaturation, set: setVideoSaturation, min: -100, max: 100 },
+                        ] as const
+                      ).map((row) => (
+                        <div key={row.label}>
+                          <div className="flex items-center gap-2 pb-1.5">
+                            <row.icon className="h-3.5 w-3.5 text-zinc-400" />
+                            <span className="text-xs text-zinc-300">{row.label}</span>
+                            <span className="ml-auto text-[11px] tabular-nums text-zinc-400">
+                              {row.value > 0 ? `+${row.value}` : row.value}
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={row.min}
+                            max={row.max}
+                            step={1}
+                            value={row.value}
+                            onChange={(e) => row.set(Number(e.target.value))}
+                            className="h-1 w-full accent-primary-500"
+                            aria-label={row.label}
+                          />
+                        </div>
+                      ))}
+                    </div>
+
+                    <p className="text-xs leading-relaxed text-zinc-400">
+                      Volume applies on every render provider. Rotate, flip and
+                      color adjust are baked in by the Local/Modal renderer.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {tab === "text" && (
+              <div className="space-y-5">
+                <div>
+                  <div className="flex items-baseline justify-between pb-2">
+                    <p className="text-xs font-medium text-zinc-400">
+                      Caption text
+                    </p>
+                    <span className="text-[11px] tabular-nums text-zinc-400">
+                      {(activeCue?.text ?? "").length}/120
+                    </span>
+                  </div>
+                  <input
+                    value={activeCue?.text ?? ""}
+                    onChange={(e) => updateActiveCue(e.target.value.slice(0, 120))}
+                    disabled={!activeCue}
+                    maxLength={120}
+                    placeholder={activeCue ? "On-video text" : "No caption at this moment"}
+                    className="w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm outline-none placeholder:text-zinc-400 focus:border-primary-500/60 disabled:opacity-60"
+                  />
+                  {activeCue && (
+                    <button
+                      onClick={deleteActiveCue}
+                      className="mt-1.5 inline-flex items-center gap-1 rounded-md bg-white/[0.06] px-2 py-1 text-[11px] font-medium text-zinc-300 transition-colors hover:bg-destructive/20 hover:text-destructive"
+                      title="Delete this caption line"
+                    >
+                      <Trash2 className="h-3 w-3" /> Delete this line
+                    </button>
+                  )}
+                  {activeCue ? (
+                    <p className="pt-1.5 text-xs text-zinc-400">
+                      Editing the caption at the playhead · {formatClock(activeCue.start)} –{" "}
+                      {formatClock(activeCue.end)}
+                    </p>
+                  ) : (
+                    <div className="flex gap-2 pt-2">
+                      <button
+                        onClick={addCaptionHere}
+                        className="rounded-md bg-white/10 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-white/15"
+                      >
+                        Add caption here
+                      </button>
+                      <button
+                        onClick={autoFillCaptions}
+                        className="rounded-md bg-primary-500/20 px-2.5 py-1 text-[11px] font-medium text-primary-300 hover:bg-primary-500/30"
+                      >
+                        Auto-fill from transcript
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <p className="pb-2 text-xs font-medium text-zinc-400">
+                    Font
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {CAPTION_FONTS.map((f) => (
+                      <button
+                        key={f.key}
+                        onClick={() => setFont(f.key)}
+                        style={{ fontFamily: f.cssVar }}
+                        className={cn(
+                          "truncate rounded-lg border px-3 py-2 text-sm transition-colors",
+                          font === f.key
+                            ? "border-primary-500 bg-primary-500/10 text-primary-200"
+                            : "border-white/10 bg-white/[0.03] text-zinc-300 hover:border-white/20"
+                        )}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <p className="pb-2 text-xs font-medium text-zinc-400">
+                    Position
+                  </p>
+                  <div className="flex overflow-hidden rounded-lg border border-white/10">
+                    {(
+                      [
+                        ["top", "Top"],
+                        ["middle", "Middle"],
+                        ["bottom", "Bottom"],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <button
+                        key={key}
+                        onClick={() => setPosition(key)}
+                        className={cn(
+                          "flex-1 py-2 text-xs font-medium transition-colors",
+                          position === key
+                            ? "bg-white/10 text-white"
+                            : "text-zinc-400 hover:bg-white/5"
+                        )}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <CollapsibleSection title="Text">
+                <div>
+                  <div className="flex items-baseline justify-between pb-2">
+                    <p className="text-xs font-medium text-zinc-400">
+                      Size
+                    </p>
+                    <span className="text-[11px] tabular-nums text-zinc-400">
+                      {size > 0 ? `${size}px` : "Auto"}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={20}
+                    max={200}
+                    step={1}
+                    value={size > 0 ? size : 60}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      setSize(v === 60 ? 0 : v);
+                    }}
+                    onDoubleClick={() => setSize(0)}
+                    className="h-1 w-full accent-primary-500"
+                    aria-label="Caption size"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-baseline justify-between pb-2">
+                    <p className="text-xs font-medium text-zinc-400">
+                      Words per screen
+                    </p>
+                    <span className="text-[11px] tabular-nums text-zinc-400">
+                      {wordsPerCue > 0 ? `${wordsPerCue} word${wordsPerCue === 1 ? "" : "s"}` : "Off"}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={1}
+                    max={12}
+                    step={1}
+                    value={wordsPerCue > 0 ? wordsPerCue : 1}
+                    onChange={(e) => setWordsPerCue(Number(e.target.value))}
+                    onDoubleClick={() => setWordsPerCue(0)}
+                    className="h-1 w-full accent-primary-500"
+                    aria-label="Words per screen"
+                  />
+                  <p className="pt-1 text-xs leading-snug text-zinc-400">
+                    Show N words at a time · double-click the slider to turn off
+                  </p>
+                </div>
+
+                <div>
+                  <div className="flex items-baseline justify-between pb-2">
+                    <p className="text-xs font-medium text-zinc-400">
+                      Caption width
+                    </p>
+                    <span className="text-[11px] tabular-nums text-zinc-400">{capWidth}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={30}
+                    max={100}
+                    step={5}
+                    value={capWidth}
+                    onChange={(e) => setCapWidth(Number(e.target.value))}
+                    className="h-1 w-full accent-primary-500"
+                    aria-label="Caption width"
+                  />
+                  <p className="pt-1 text-xs leading-snug text-zinc-400">
+                    How wide the caption box gets before text wraps
+                  </p>
+                </div>
+
+                <div>
+                  <div className="flex items-baseline justify-between pb-2">
+                    <p className="text-xs font-medium text-zinc-400">
+                      Letter spacing
+                    </p>
+                    <span className="text-[11px] tabular-nums text-zinc-400">
+                      {letterSpacing === 0 ? "Off" : `${letterSpacing}%`}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={-10}
+                    max={100}
+                    step={5}
+                    value={letterSpacing}
+                    onChange={(e) => setLetterSpacing(Number(e.target.value))}
+                    onDoubleClick={() => setLetterSpacing(0)}
+                    className="h-1 w-full accent-primary-500"
+                    aria-label="Letter spacing"
+                  />
+                  <p className="pt-1 text-xs leading-snug text-zinc-400">
+                    Space between caption letters · double-click the slider to reset
+                  </p>
+                </div>
+
+                <div>
+                  <div className="flex items-baseline justify-between pb-2">
+                    <p className="text-xs font-medium text-zinc-400">
+                      Word spacing
+                    </p>
+                    <span className="text-[11px] tabular-nums text-zinc-400">
+                      {wordSpacing === 0 ? "Off" : `+${wordSpacing}`}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={5}
+                    step={1}
+                    value={wordSpacing}
+                    onChange={(e) => setWordSpacing(Number(e.target.value))}
+                    onDoubleClick={() => setWordSpacing(0)}
+                    className="h-1 w-full accent-primary-500"
+                    aria-label="Word spacing"
+                  />
+                  <p className="pt-1 text-xs leading-snug text-zinc-400">
+                    Extra space between words · double-click the slider to turn off
+                  </p>
+                </div>
+                </CollapsibleSection>
+
+                <div>
+                  <p className="pb-2 text-xs font-medium text-zinc-400">
+                    Text colour
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {TEXT_COLORS.map((c) => (
+                      <button
+                        key={c}
+                        onClick={() => setTextColor(c)}
+                        aria-label={c === "#ffffff" ? "Template default" : c}
+                        className={cn(
+                          "h-7 w-7 rounded-full border transition-transform",
+                          textColor.toLowerCase() === c.toLowerCase()
+                            ? "scale-110 border-primary-500 ring-2 ring-primary-500/40"
+                            : "border-white/20 hover:scale-105"
+                        )}
+                        style={{ backgroundColor: c }}
+                      />
+                    ))}
+                  </div>
+                  <p className="pt-1.5 text-xs text-zinc-400">
+                    White keeps the caption template's own default colour
+                  </p>
+                </div>
+                <div>
+                  <p className="pb-2 text-xs font-medium text-zinc-400">
+                    Animation
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {CAPTION_ANIMS.map((a) => (
+                      <button
+                        key={a.id}
+                        onClick={() => setCaptionAnim(a.id)}
+                        className={cn(
+                          "rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors",
+                          captionAnim === a.id
+                            ? "border-primary-500 bg-primary-500/10 text-primary-200"
+                            : "border-white/10 bg-white/[0.03] text-zinc-300 hover:border-white/20"
+                        )}
+                      >
+                        {a.label}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="pt-1.5 text-xs text-zinc-400">
+                    How caption words behave while they are spoken
+                  </p>
+                </div>
+
+                <div className="border-t border-white/10 pt-4">
+                  <div className="flex items-center justify-between pb-2">
+                    <p className="text-xs font-medium text-zinc-400">
+                      Text overlays
+                    </p>
+                    <button
+                      onClick={addTextOverlay}
+                      disabled={overlays.length >= 10}
+                      className="rounded-md bg-primary-500/20 px-2.5 py-1 text-[11px] font-medium text-primary-200 hover:bg-primary-500/30 disabled:opacity-40"
+                    >
+                      + Add text
+                    </button>
+                  </div>
+                  {overlays.length === 0 ? (
+                    <p className="text-xs leading-relaxed text-zinc-400">
+                      Add standalone text — titles, labels, callouts. Drag it anywhere on the
+                      video, pick the font, size and colour, and it renders exactly where you
+                      placed it.
+                    </p>
+                  ) : (
+                    <div className="space-y-3">
+                      <div className="flex flex-wrap gap-1.5">
+                        {overlays.map((ov, i) => (
+                          <button
+                            key={ov.id}
+                            onClick={() => setSelectedOverlayId(ov.id)}
+                            className={cn(
+                              "max-w-[140px] truncate rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors",
+                              selectedOverlayId === ov.id
+                                ? "border-primary-500 bg-primary-500/10 text-primary-200"
+                                : "border-white/10 bg-white/[0.03] text-zinc-300 hover:border-white/20"
+                            )}
+                          >
+                            {i + 1}. {ov.text || "Text"}
+                          </button>
+                        ))}
+                      </div>
+                      {selectedOverlay && (
+                        <div className="space-y-3 rounded-lg border border-white/10 bg-white/[0.03] p-3">
+                          <textarea
+                            value={selectedOverlay.text}
+                            onChange={(e) =>
+                              patchOverlay(selectedOverlay.id, { text: e.target.value.slice(0, 200) })
+                            }
+                            rows={2}
+                            maxLength={200}
+                            placeholder="Overlay text — Enter for a new line"
+                            className="w-full resize-none rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm outline-none placeholder:text-zinc-400 focus:border-primary-500/60"
+                          />
+                          <div className="grid grid-cols-3 gap-1.5">
+                            {CAPTION_FONTS.slice(0, 9).map((f) => (
+                              <button
+                                key={f.key}
+                                onClick={() => patchOverlay(selectedOverlay.id, { font: f.key })}
+                                style={{ fontFamily: f.cssVar }}
+                                className={cn(
+                                  "truncate rounded-md border px-2 py-1 text-[11px] transition-colors",
+                                  selectedOverlay.font === f.key
+                                    ? "border-primary-500 bg-primary-500/10 text-primary-200"
+                                    : "border-white/10 text-zinc-300 hover:border-white/25"
+                                )}
+                              >
+                                {f.label}
+                              </button>
+                            ))}
+                          </div>
+                          <div>
+                            <div className="flex items-baseline justify-between pb-1">
+                              <p className="text-xs font-medium text-zinc-400">
+                                Size
+                              </p>
+                              <span className="text-[11px] tabular-nums text-zinc-400">
+                                {selectedOverlay.size}px
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              min={20}
+                              max={200}
+                              step={1}
+                              value={selectedOverlay.size}
+                              onChange={(e) =>
+                                patchOverlay(selectedOverlay.id, { size: Number(e.target.value) })
+                              }
+                              onDoubleClick={() => patchOverlay(selectedOverlay.id, { size: 60 })}
+                              className="h-1 w-full accent-primary-500"
+                              aria-label="Overlay size"
+                            />
+                            <p className="pt-1 text-xs leading-snug text-zinc-400">
+                              Same px scale as the caption Size slider — 60px overlay = 60px caption
+                            </p>
+                          </div>
+
+                          <div>
+                            <div className="flex items-baseline justify-between pb-1">
+                              <p className="text-xs font-medium text-zinc-400">
+                                Width
+                              </p>
+                              <span className="text-[11px] tabular-nums text-zinc-400">
+                                {selectedOverlay.width ?? 90}%
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              min={20}
+                              max={100}
+                              step={5}
+                              value={selectedOverlay.width ?? 90}
+                              onChange={(e) =>
+                                patchOverlay(selectedOverlay.id, { width: Number(e.target.value) })
+                              }
+                              className="h-1 w-full accent-primary-500"
+                              aria-label="Overlay width"
+                            />
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            {TEXT_COLORS.map((c) => (
+                              <button
+                                key={c}
+                                onClick={() => patchOverlay(selectedOverlay.id, { color: c })}
+                                aria-label={`Overlay colour ${c}`}
+                                className={cn(
+                                  "h-6 w-6 rounded-full border transition-transform",
+                                  selectedOverlay.color.toLowerCase() === c.toLowerCase()
+                                    ? "scale-110 border-primary-500 ring-2 ring-primary-500/40"
+                                    : "border-white/20 hover:scale-105"
+                                )}
+                                style={{ backgroundColor: c }}
+                              />
+                            ))}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              onClick={() => patchOverlay(selectedOverlay.id, { bold: !selectedOverlay.bold })}
+                              className={cn(
+                                "rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors",
+                                selectedOverlay.bold
+                                  ? "border-primary-500 bg-primary-500/15 text-primary-200"
+                                  : "border-white/10 text-zinc-400 hover:border-white/25"
+                              )}
+                            >
+                              Bold
+                            </button>
+                            <button
+                              onClick={() => patchOverlay(selectedOverlay.id, { bg: !selectedOverlay.bg })}
+                              className={cn(
+                                "rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors",
+                                selectedOverlay.bg
+                                  ? "border-primary-500 bg-primary-500/15 text-primary-200"
+                                  : "border-white/10 text-zinc-400 hover:border-white/25"
+                              )}
+                            >
+                              Box
+                            </button>
+                            <button
+                              onClick={() => patchOverlay(selectedOverlay.id, { x: 50 })}
+                              className="rounded-full border border-white/10 px-2.5 py-1 text-[11px] font-medium text-zinc-400 hover:border-white/25"
+                            >
+                              Center H
+                            </button>
+                            <button
+                              onClick={() => patchOverlay(selectedOverlay.id, { y: 50 })}
+                              className="rounded-full border border-white/10 px-2.5 py-1 text-[11px] font-medium text-zinc-400 hover:border-white/25"
+                            >
+                              Center V
+                            </button>
+                            <button
+                              onClick={() => removeTextOverlay(selectedOverlay.id)}
+                              className="ml-auto rounded-full border border-red-500/40 px-2.5 py-1 text-[11px] font-medium text-red-300 hover:bg-red-500/15"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                          <p className="text-xs text-zinc-400">
+                            Drag the text on the video to move it · hold Shift while dragging to
+                            snap to the center lines
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {tab === "music" && (
+              <div className="space-y-4">
+                <div className="rounded-lg border border-white/10 bg-white/[0.03] p-3">
+                  <p className="text-xs font-medium text-zinc-400">
+                    Current track
+                  </p>
+                  <p className="pt-1 text-sm text-zinc-200">
+                    {project?.music_title
+                      ? `${project.music_title}${project.music_artist ? ` — ${project.music_artist}` : ""}`
+                      : "No music set"}
+                  </p>
+                </div>
+
+                <button
+                  onClick={() => void aiPickMusic()}
+                  disabled={aiMusicBusy}
+                  className="w-full rounded-lg bg-primary-500/20 px-3 py-2 text-xs font-semibold text-primary-200 hover:bg-primary-500/30 disabled:opacity-50"
+                >
+                  {aiMusicBusy ? "Picking…" : "AI pick from transcript (10 credits)"}
+                </button>
+
+                <div>
+                  <p className="pb-2 text-xs font-medium text-zinc-400">
+                    Mood
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {MUSIC_MOODS.map((m) => (
+                      <button
+                        key={m}
+                        onClick={() => {
+                          setMusicTabMood(m);
+                          void loadMusicCatalog(m);
+                        }}
+                        className={cn(
+                          "rounded-full border px-2.5 py-1 text-[11px] font-medium capitalize transition-colors",
+                          musicTabMood === m
+                            ? "border-primary-500 bg-primary-500/15 text-primary-200"
+                            : "border-white/10 text-zinc-400 hover:border-white/25"
+                        )}
+                      >
+                        {m}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="relative">
+                  <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
+                  <input
+                    value={musicQuery}
+                    onChange={(e) => setMusicQuery(e.target.value)}
+                    placeholder="Search tracks or artists…"
+                    className="w-full rounded-lg border border-white/10 bg-white/[0.04] py-2 pl-8 pr-3 text-xs text-zinc-100 outline-none placeholder:text-zinc-400 focus:border-primary-500/60"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  {musicLoading && <p className="text-xs text-zinc-400">Loading catalog…</p>}
+                  {musicFiltered.map((track) => (
+                    <div
+                      key={track.id}
+                      className="flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.03] p-2 transition-colors hover:border-white/20"
+                    >
+                      <button
+                        onClick={() => previewMusicTrack(track)}
+                        aria-label="Preview"
+                        className="shrink-0 rounded-full bg-white/10 p-1.5 text-zinc-200 hover:bg-white/20"
+                      >
+                        {musicPlaying === track.id ? (
+                          <Pause className="h-3.5 w-3.5" />
+                        ) : (
+                          <Play className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-xs text-zinc-200">{track.name}</p>
+                        <p className="truncate text-xs text-zinc-400">{track.artist}</p>
+                      </div>
+                      <button
+                        onClick={() => void applyMusicTrack(track)}
+                        className="shrink-0 rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-black hover:bg-zinc-200"
+                      >
+                        Use
+                      </button>
+                    </div>
+                  ))}
+                  {!musicLoading && musicFiltered.length === 0 && musicTracks !== null && (
+                    <p className="text-xs text-zinc-400">
+                      No tracks match{musicQuery ? ` "${musicQuery}"` : " this mood"} — try
+                      another mood.
+                    </p>
+                  )}
+                </div>
+
+                <p className="text-xs leading-relaxed text-zinc-400">
+                  Applies to the project's background music. Re-render this clip to hear the
+                  new track.
+                </p>
+              </div>
+            )}
+
+            {tab === "brand" && (
+              <div className="space-y-6">
+                <div>
+                  <div className="flex items-center justify-between pb-2">
+                    <p className="text-xs font-medium text-zinc-400">
+                      Stroke
+                    </p>
+                    <button
+                      role="switch"
+                      aria-checked={stroke}
+                      onClick={() => setStroke((v) => !v)}
+                      className={cn(
+                        "relative h-5 w-9 rounded-full transition-colors",
+                        stroke ? "bg-primary-500" : "bg-zinc-700"
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          "absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all",
+                          stroke ? "left-[18px]" : "left-0.5"
+                        )}
+                      />
+                    </button>
+                  </div>
+                  <div className={cn("space-y-3", !stroke && "pointer-events-none opacity-40")}>
+                    <div className="flex flex-wrap gap-2">
+                      {["#000000", "#ffffff", "#ff5d1c", "#111111"].map((c) => (
+                        <button
+                          key={c}
+                          onClick={() => setStrokeColor(c)}
+                          aria-label={`Stroke ${c}`}
+                          className={cn(
+                            "h-6 w-6 rounded-full border",
+                            strokeColor.toLowerCase() === c.toLowerCase()
+                              ? "border-primary-500 ring-2 ring-primary-500/40"
+                              : "border-white/20"
+                          )}
+                          style={{ backgroundColor: c }}
+                        />
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="w-10 text-[11px] text-zinc-400">{strokeSize}px</span>
+                      <input
+                        type="range"
+                        min={1}
+                        max={10}
+                        value={strokeSize}
+                        onChange={(e) => setStrokeSize(Number(e.target.value))}
+                        className="h-1 flex-1 accent-primary-500"
+                        aria-label="Stroke size"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between pb-2">
+                    <p className="text-xs font-medium text-zinc-400">
+                      Drop shadow
+                    </p>
+                    <button
+                      role="switch"
+                      aria-checked={shadow}
+                      onClick={() => setShadow((v) => !v)}
+                      className={cn(
+                        "relative h-5 w-9 rounded-full transition-colors",
+                        shadow ? "bg-primary-500" : "bg-zinc-700"
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          "absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all",
+                          shadow ? "left-[18px]" : "left-0.5"
+                        )}
+                      />
+                    </button>
+                  </div>
+                  <div className={cn("space-y-3", !shadow && "pointer-events-none opacity-40")}>
+                    <div className="flex flex-wrap gap-2">
+                      {["#000000", "#ffffff", "#1e1b4b", "#111111"].map((c) => (
+                        <button
+                          key={c}
+                          onClick={() => setShadowColor(c)}
+                          aria-label={`Shadow ${c}`}
+                          className={cn(
+                            "h-6 w-6 rounded-full border",
+                            shadowColor.toLowerCase() === c.toLowerCase()
+                              ? "border-primary-500 ring-2 ring-primary-500/40"
+                              : "border-white/20"
+                          )}
+                          style={{ backgroundColor: c }}
+                        />
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="w-10 text-[11px] text-zinc-400">{shadowSize}px</span>
+                      <input
+                        type="range"
+                        min={1}
+                        max={10}
+                        value={shadowSize}
+                        onChange={(e) => setShadowSize(Number(e.target.value))}
+                        className="h-1 flex-1 accent-primary-500"
+                        aria-label="Shadow size"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <p className="text-xs leading-relaxed text-zinc-400">
+                  Brand effects render with your caption template and apply to every
+                  word-synced caption in this clip.
+                </p>
+              </div>
+            )}
+          </div>
+        </aside>
+
         {/* Preview */}
-        <section className="flex min-h-0 min-w-0 flex-1 flex-col px-3 sm:px-5">
-          <div className="flex items-center justify-between pb-2 text-xs text-zinc-400">
-            <span className="tabular-nums">
+        <section className="order-1 flex min-h-0 min-w-0 flex-1 flex-col bg-background md:order-3">
+          <div className="flex h-11 shrink-0 items-center justify-between px-4 text-xs text-zinc-400">
+            <span className="rounded-md border border-border px-2 py-1 tabular-nums text-zinc-300">
               {aspect} · {dims.w} × {dims.h}
             </span>
             <label className="flex cursor-pointer items-center gap-2">
               <span>Safe zones</span>
-              <Info className="h-3.5 w-3.5 text-zinc-500" aria-hidden />
+              <Info className="h-3.5 w-3.5 text-zinc-400" aria-hidden />
               <button
                 role="switch"
                 aria-checked={safeZones}
@@ -1560,11 +2653,11 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
 
           <div
             ref={previewBoxRef}
-            className="relative flex min-h-0 flex-1 items-center justify-center"
+            className="relative flex min-h-0 flex-1 items-center justify-center px-4"
           >
             <div
               ref={canvasBoxRef}
-              className="relative overflow-hidden rounded-xl bg-black shadow-[0_0_0_1px_rgba(255,255,255,0.07),0_30px_90px_-20px_rgba(0,0,0,0.95)]"
+              className="relative overflow-hidden rounded-sm bg-black shadow-[0_0_0_1px_rgba(255,255,255,0.06),0_24px_60px_-24px_rgba(0,0,0,0.9)]"
               style={{
                 aspectRatio: `${dims.w} / ${dims.h}`,
                 maxWidth: "100%",
@@ -1629,7 +2722,7 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
                   />
                 </>
               ) : (
-                <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center text-xs text-zinc-500">
+                <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center text-xs text-zinc-400">
                   <Scissors className="h-5 w-5" />
                   Preview isn't available for split uploads — trimming still works below
                 </div>
@@ -1879,44 +2972,57 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
           </div>
 
 
-          {/* Transport */}
-          <div className="flex items-center justify-center gap-3 py-3">
-            <button
-              onClick={() => stepFrame(-1)}
-              aria-label="Previous frame"
-              className="rounded-full bg-white/[0.04] p-2 text-zinc-300 ring-1 ring-white/[0.06] transition-colors hover:bg-white/10 hover:text-white"
-            >
-              <SkipBack className="h-4 w-4" />
-            </button>
-            <button
-              onClick={restart}
-              aria-label="Restart"
-              className="rounded-full bg-white/[0.04] p-2 text-zinc-300 ring-1 ring-white/[0.06] transition-colors hover:bg-white/10 hover:text-white"
-            >
-              <RotateCcw className="h-4 w-4" />
-            </button>
-            <button
-              onClick={togglePlay}
-              aria-label={playing ? "Pause" : "Play"}
-              className="flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br from-[#ff6a2b] to-[#ff8a3d] text-white shadow-lg shadow-primary-500/30 transition-all hover:shadow-primary-500/50 hover:brightness-110"
-            >
-              {playing ? <Pause className="h-5 w-5" /> : <Play className="ml-0.5 h-5 w-5" />}
-            </button>
-            <button
-              onClick={() => stepFrame(1)}
-              aria-label="Next frame"
-              className="rounded-full bg-white/[0.04] p-2 text-zinc-300 ring-1 ring-white/[0.06] transition-colors hover:bg-white/10 hover:text-white"
-            >
-              <SkipForward className="h-4 w-4" />
-            </button>
-            <span className="ml-2 rounded-full border border-white/[0.06] bg-white/[0.03] px-3 py-1 text-xs tabular-nums text-zinc-300">
-              {formatClock(clipTime)} / {formatClock(clipDuration)}
+          {/* Player bar: time left, transport centred, volume right */}
+          <div className="grid h-12 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 px-4">
+            <span className="font-mono text-xs tabular-nums text-zinc-400">
+              <span className="text-zinc-100">{formatClock(clipTime)}</span>
+              <span className="mx-1.5 text-zinc-400">/</span>
+              {formatClock(clipDuration)}
             </span>
-            <div className="ml-3 flex items-center gap-2">
+            <div className="flex items-center gap-1">
+              <button
+                onClick={restart}
+                aria-label="Restart"
+                title="Restart"
+                className="grid h-8 w-8 place-items-center rounded-md text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-white"
+              >
+                <RotateCcw className="h-4 w-4" />
+              </button>
+              <button
+                onClick={() => stepFrame(-1)}
+                aria-label="Previous frame"
+                title="Previous frame"
+                className="grid h-8 w-8 place-items-center rounded-md text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-white"
+              >
+                <SkipBack className="h-4 w-4" />
+              </button>
+              <button
+                onClick={togglePlay}
+                aria-label={playing ? "Pause" : "Play"}
+                title={playing ? "Pause (Space)" : "Play (Space)"}
+                className="grid h-9 w-9 place-items-center rounded-full bg-white text-black transition-transform duration-150 hover:scale-105 active:scale-95"
+              >
+                {playing ? (
+                  <Pause className="h-4 w-4" fill="currentColor" />
+                ) : (
+                  <Play className="ml-0.5 h-4 w-4" fill="currentColor" />
+                )}
+              </button>
+              <button
+                onClick={() => stepFrame(1)}
+                aria-label="Next frame"
+                title="Next frame"
+                className="grid h-8 w-8 place-items-center rounded-md text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-white"
+              >
+                <SkipForward className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="flex items-center justify-end gap-2">
               <button
                 onClick={() => setMuted((v) => !v)}
                 aria-label={muted ? "Unmute" : "Mute"}
-                className="text-zinc-300 hover:text-white"
+                title={muted ? "Unmute" : "Mute"}
+                className="grid h-8 w-8 place-items-center rounded-md text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-white"
               >
                 {muted || volume === 0 ? (
                   <VolumeX className="h-4 w-4" />
@@ -1934,7 +3040,7 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
                   setVolume(Number(e.target.value));
                   setMuted(Number(e.target.value) === 0);
                 }}
-                className="h-1 w-24 accent-primary-500"
+                className="hidden h-1 w-20 accent-primary sm:block"
                 aria-label="Volume"
               />
             </div>
@@ -1942,1102 +3048,33 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
         </section>
 
 
-        {/* ---------- Right panel ---------- */}
-        <aside className="flex max-h-[46vh] w-full shrink-0 flex-col overflow-hidden border-t border-white/[0.07] bg-gradient-to-b from-[#17171b] to-[#121215] md:max-h-none md:w-[380px] md:border-l md:border-t-0">
-          <div className="flex items-center gap-1 border-b border-white/[0.07] px-3 py-2.5">
-            {(
-              [
-                { key: "frame", label: "Frame", icon: FrameIcon },
-                { key: "text", label: "Text", icon: TypeIcon },
-                { key: "music", label: "Music", icon: MusicIcon },
-              ] as const
-            ).map(({ key, label, icon: Icon }) => (
-              <button
-                key={key}
-                onClick={() => {
-                  setTab(key);
-                  if (key === "music" && musicTracks === null) void loadMusicCatalog(musicTabMood);
-                }}
-                className={cn(
-                  "flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-sm font-medium transition-all",
-                  tab === key
-                    ? "bg-white/[0.08] text-white shadow-sm ring-1 ring-white/[0.08]"
-                    : "text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
-                )}
-              >
-                <Icon className="h-4 w-4" />
-                {label}
-              </button>
-            ))}
-            <button
-              onClick={() => setTab("brand")}
-              className={cn(
-                "flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-sm font-medium transition-all",
-                tab === "brand"
-                  ? "bg-white/[0.08] text-white shadow-sm ring-1 ring-white/[0.08]"
-                  : "text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
-              )}
-            >
-              <span className="flex h-4 w-4 items-center justify-center rounded-full border-2 border-current text-[9px] font-bold">
-                B
-              </span>
-              Brand
-            </button>
-          </div>
-
-          {/* pushHistory on capture: every panel button/slider/picker press
-              snapshots the pre-change state (deduped inside pushHistory). */}
-          <div
-            className="min-h-0 flex-1 overflow-y-auto px-4 py-4"
-            onPointerDownCapture={pushHistory}
-          >
-            {tab === "frame" && (
-              <div className="space-y-5">
-                <div>
-                  <p className="pb-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-                    Platform
-                  </p>
-                  <div className="grid grid-cols-2 gap-2">
-                    {PLATFORMS.map((p, i) => {
-                      const selected = aspect === p.key;
-                      const first = i === 0 || PLATFORMS[i - 1].key !== p.key;
-                      return first ? (
-                        <button
-                          key={p.label}
-                          onClick={() => setAspect(p.key)}
-                          className={cn(
-                            "rounded-xl border p-3 text-left transition-colors",
-                            selected
-                              ? "border-primary-500 bg-primary-500/10"
-                              : "border-white/10 bg-white/[0.03] hover:border-white/20"
-                          )}
-                        >
-                          <span className="block text-sm font-medium">{p.label}</span>
-                          <span className="mt-1 flex items-center gap-1.5 text-[11px] text-zinc-500">
-                            <span
-                              className={cn(
-                                "inline-block border border-current",
-                                p.key === "9:16"
-                                  ? "h-3 w-1.5"
-                                  : p.key === "16:9"
-                                    ? "h-1.5 w-3"
-                                    : "h-2.5 w-2.5"
-                              )}
-                            />
-                            {p.ratio}
-                          </span>
-                        </button>
-                      ) : (
-                        <span key={p.label} className="hidden" aria-hidden />
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div>
-                  <p className="pb-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-                    Fit ({aspect})
-                  </p>
-                  <div className="grid grid-cols-4 gap-2">
-                    {(
-                      [
-                        { key: "blur", label: "Blur fill", fit: "contain", blur: true },
-                        { key: "crop", label: "Crop fill", fit: "cover", blur: false },
-                        { key: "bars", label: "Black bars", fit: "contain", blur: false },
-                      ] as const
-                    ).map(({ key, label, fit, blur: b }) => {
-                      const selected = videoFit === fit && blur === b;
-                      return (
-                        <button
-                          key={key}
-                          onClick={() => {
-                            setVideoFit(fit);
-                            setBlur(b);
-                          }}
-                          className="group text-center"
-                        >
-                          <span
-                            className={cn(
-                              "mb-1.5 block h-14 w-full overflow-hidden rounded-lg border p-1",
-                              selected
-                                ? "border-primary-500"
-                                : "border-white/10 group-hover:border-white/25"
-                            )}
-                          >
-                            <span
-                              className={cn(
-                                "block h-full w-full rounded-sm",
-                                fit === "cover"
-                                  ? "bg-zinc-600"
-                                  : b
-                                    ? "bg-zinc-700 ring-2 ring-zinc-500 ring-inset"
-                                    : "bg-black ring-2 ring-zinc-600 ring-inset"
-                              )}
-                            />
-                          </span>
-                          <span className="block text-[10px] leading-tight text-zinc-400">
-                            {label}
-                          </span>
-                        </button>
-                      );
-                    })}
-                    <button
-                      disabled
-                      title="Coming soon"
-                      className="group cursor-not-allowed text-center opacity-50"
-                    >
-                      <span className="mb-1.5 block h-14 w-full overflow-hidden rounded-lg border border-white/10 p-1">
-                        <span className="flex h-full w-full items-center justify-center rounded-sm bg-zinc-800 text-[8px] text-zinc-500">
-                          ⧉⧉
-                        </span>
-                      </span>
-                      <span className="block text-[10px] leading-tight text-zinc-400">
-                        Split screen
-                      </span>
-                    </button>
-                  </div>
-                </div>
-
-                <div>
-                  <div className="flex overflow-hidden rounded-lg border border-white/10">
-                    {(["Fill bars", "Whole frame"] as const).map((label, i) => {
-                      const selected = i === 0 ? videoFit === "contain" : videoFit === "cover";
-                      return (
-                        <button
-                          key={label}
-                          onClick={() => setVideoFit(i === 0 ? "contain" : "cover")}
-                          className={cn(
-                            "flex-1 py-2 text-xs font-medium transition-colors",
-                            selected ? "bg-white/10 text-white" : "text-zinc-400 hover:bg-white/5"
-                          )}
-                        >
-                          {label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div>
-                  <div className="flex items-baseline justify-between pb-2">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-                      Zoom & pan
-                    </p>
-                    <span className="text-[10px] tabular-nums text-zinc-500">{videoScale}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={50}
-                    max={300}
-                    step={5}
-                    value={videoScale}
-                    onChange={(e) => setVideoScale(Number(e.target.value))}
-                    className="h-1 w-full accent-primary-500"
-                    aria-label="Video zoom"
-                  />
-                  <div className="flex items-center justify-between pt-1.5">
-                    <p className="text-[10px] text-zinc-600">
-                      {videoScale === 100
-                        ? "Zoom in, then drag the video on the canvas to move it"
-                        : "Drag the video on the canvas to move it"}
-                    </p>
-                    <button
-                      onClick={() => {
-                        setVideoScale(100);
-                        setVideoX(0);
-                        setVideoY(0);
-                      }}
-                      disabled={videoScale === 100 && videoX === 0 && videoY === 0}
-                      className="ml-2 shrink-0 rounded-md bg-white/10 px-2 py-0.5 text-[10px] font-medium text-zinc-200 hover:bg-white/15 disabled:opacity-40"
-                    >
-                      Reset
-                    </button>
-                  </div>
-                </div>
-
-                {/* CapCut-style Adjust: volume (all providers) + rotate/flip/color */}
-                <div className="border-t border-white/10 pt-4">
-                  <div className="flex items-center justify-between pb-3">
-                    <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-                      <SlidersHorizontal className="h-3.5 w-3.5" /> Adjust
-                    </p>
-                    <button
-                      onClick={() => {
-                        setVideoVolume(1);
-                        setVideoRotate(0);
-                        setVideoFlip("none");
-                        setVideoBrightness(0);
-                        setVideoContrast(0);
-                        setVideoSaturation(0);
-                      }}
-                      disabled={
-                        videoVolume === 1 &&
-                        videoRotate === 0 &&
-                        videoFlip === "none" &&
-                        videoBrightness === 0 &&
-                        videoContrast === 0 &&
-                        videoSaturation === 0
-                      }
-                      className="rounded-md bg-white/10 px-2 py-0.5 text-[10px] font-medium text-zinc-200 hover:bg-white/15 disabled:opacity-40"
-                    >
-                      Reset all
-                    </button>
-                  </div>
-
-                  <div className="space-y-4">
-                    {/* Volume + mute */}
-                    <div>
-                      <div className="flex items-center gap-2 pb-2">
-                        <button
-                          onClick={() => setVideoVolume((v) => (v === 0 ? 1 : 0))}
-                          aria-label={videoVolume === 0 ? "Unmute video" : "Mute video"}
-                          className="rounded-md p-1 text-zinc-400 hover:bg-white/10 hover:text-white"
-                        >
-                          {videoVolume === 0 ? (
-                            <VolumeX className="h-3.5 w-3.5" />
-                          ) : (
-                            <Volume2 className="h-3.5 w-3.5" />
-                          )}
-                        </button>
-                        <span className="text-xs text-zinc-300">Volume</span>
-                        <span className="ml-auto text-[10px] tabular-nums text-zinc-500">
-                          {Math.round(videoVolume * 100)}%
-                        </span>
-                      </div>
-                      <input
-                        type="range"
-                        min={0}
-                        max={200}
-                        step={5}
-                        value={Math.round(videoVolume * 100)}
-                        onChange={(e) => setVideoVolume(Number(e.target.value) / 100)}
-                        className="h-1 w-full accent-primary-500"
-                        aria-label="Video volume"
-                      />
-                    </div>
-
-                    {/* Rotate + flip */}
-                    <div>
-                      <p className="pb-2 text-xs text-zinc-300">Rotate & flip</p>
-                      <div className="grid grid-cols-4 gap-1.5">
-                        <button
-                          onClick={() => setVideoRotate((r) => (r + 270) % 360)}
-                          className={cn(
-                            "flex items-center justify-center gap-1 rounded-lg border py-2 text-[10px] transition-colors",
-                            videoRotate === 90
-                              ? "border-primary-500/70 bg-primary-500/15 text-white"
-                              : "border-white/10 text-zinc-400 hover:bg-white/5"
-                          )}
-                          title="Rotate 90° counter-clockwise"
-                        >
-                          <RotateCcw className="h-3.5 w-3.5" /> 90°
-                        </button>
-                        <button
-                          onClick={() => setVideoRotate((r) => (r + 90) % 360)}
-                          className={cn(
-                            "flex items-center justify-center gap-1 rounded-lg border py-2 text-[10px] transition-colors",
-                            videoRotate === 270
-                              ? "border-primary-500/70 bg-primary-500/15 text-white"
-                              : "border-white/10 text-zinc-400 hover:bg-white/5"
-                          )}
-                          title="Rotate 90° clockwise"
-                        >
-                          <RotateCw className="h-3.5 w-3.5" /> 90°
-                        </button>
-                        <button
-                          onClick={() => setVideoFlip((f) => (f === "h" ? "none" : "h"))}
-                          className={cn(
-                            "flex items-center justify-center gap-1 rounded-lg border py-2 text-[10px] transition-colors",
-                            videoFlip === "h"
-                              ? "border-primary-500/70 bg-primary-500/15 text-white"
-                              : "border-white/10 text-zinc-400 hover:bg-white/5"
-                          )}
-                          title="Flip horizontally"
-                        >
-                          <FlipHorizontal2 className="h-3.5 w-3.5" /> Flip
-                        </button>
-                        <button
-                          onClick={() => setVideoFlip((f) => (f === "v" ? "none" : "v"))}
-                          className={cn(
-                            "flex items-center justify-center gap-1 rounded-lg border py-2 text-[10px] transition-colors",
-                            videoFlip === "v"
-                              ? "border-primary-500/70 bg-primary-500/15 text-white"
-                              : "border-white/10 text-zinc-400 hover:bg-white/5"
-                          )}
-                          title="Flip vertically"
-                        >
-                          <FlipVertical2 className="h-3.5 w-3.5" /> Flip
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Color adjust sliders */}
-                    <div className="space-y-3">
-                      {(
-                        [
-                          { label: "Brightness", icon: Sun, value: videoBrightness, set: setVideoBrightness, min: -50, max: 50 },
-                          { label: "Contrast", icon: Contrast, value: videoContrast, set: setVideoContrast, min: -50, max: 50 },
-                          { label: "Saturation", icon: Droplets, value: videoSaturation, set: setVideoSaturation, min: -100, max: 100 },
-                        ] as const
-                      ).map((row) => (
-                        <div key={row.label}>
-                          <div className="flex items-center gap-2 pb-1.5">
-                            <row.icon className="h-3.5 w-3.5 text-zinc-500" />
-                            <span className="text-xs text-zinc-300">{row.label}</span>
-                            <span className="ml-auto text-[10px] tabular-nums text-zinc-500">
-                              {row.value > 0 ? `+${row.value}` : row.value}
-                            </span>
-                          </div>
-                          <input
-                            type="range"
-                            min={row.min}
-                            max={row.max}
-                            step={1}
-                            value={row.value}
-                            onChange={(e) => row.set(Number(e.target.value))}
-                            className="h-1 w-full accent-primary-500"
-                            aria-label={row.label}
-                          />
-                        </div>
-                      ))}
-                    </div>
-
-                    <p className="text-[10px] leading-relaxed text-zinc-600">
-                      Volume applies on every render provider. Rotate, flip and
-                      color adjust are baked in by the Local/Modal renderer.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {tab === "text" && (
-              <div className="space-y-5">
-                <div>
-                  <div className="flex items-baseline justify-between pb-2">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-                      Caption text
-                    </p>
-                    <span className="text-[10px] tabular-nums text-zinc-600">
-                      {(activeCue?.text ?? "").length}/120
-                    </span>
-                  </div>
-                  <input
-                    value={activeCue?.text ?? ""}
-                    onChange={(e) => updateActiveCue(e.target.value.slice(0, 120))}
-                    disabled={!activeCue}
-                    maxLength={120}
-                    placeholder={activeCue ? "On-video text" : "No caption at this moment"}
-                    className="w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm outline-none placeholder:text-zinc-600 focus:border-primary-500/60 disabled:opacity-60"
-                  />
-                  {activeCue && (
-                    <button
-                      onClick={deleteActiveCue}
-                      className="mt-1.5 inline-flex items-center gap-1 rounded-md bg-white/[0.06] px-2 py-1 text-[10px] font-medium text-zinc-300 transition-colors hover:bg-destructive/20 hover:text-destructive"
-                      title="Delete this caption line"
-                    >
-                      <Trash2 className="h-3 w-3" /> Delete this line
-                    </button>
-                  )}
-                  {activeCue ? (
-                    <p className="pt-1.5 text-[10px] text-zinc-600">
-                      Editing the caption at the playhead · {formatClock(activeCue.start)} –{" "}
-                      {formatClock(activeCue.end)}
-                    </p>
-                  ) : (
-                    <div className="flex gap-2 pt-2">
-                      <button
-                        onClick={addCaptionHere}
-                        className="rounded-md bg-white/10 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-white/15"
-                      >
-                        Add caption here
-                      </button>
-                      <button
-                        onClick={autoFillCaptions}
-                        className="rounded-md bg-primary-500/20 px-2.5 py-1 text-[11px] font-medium text-primary-300 hover:bg-primary-500/30"
-                      >
-                        Auto-fill from transcript
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                <div>
-                  <p className="pb-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-                    Font
-                  </p>
-                  <div className="grid grid-cols-2 gap-2">
-                    {CAPTION_FONTS.map((f) => (
-                      <button
-                        key={f.key}
-                        onClick={() => setFont(f.key)}
-                        style={{ fontFamily: f.cssVar }}
-                        className={cn(
-                          "truncate rounded-lg border px-3 py-2 text-sm transition-colors",
-                          font === f.key
-                            ? "border-primary-500 bg-primary-500/10 text-primary-200"
-                            : "border-white/10 bg-white/[0.03] text-zinc-300 hover:border-white/20"
-                        )}
-                      >
-                        {f.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <p className="pb-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-                    Position
-                  </p>
-                  <div className="flex overflow-hidden rounded-lg border border-white/10">
-                    {(
-                      [
-                        ["top", "Top"],
-                        ["middle", "Middle"],
-                        ["bottom", "Bottom"],
-                      ] as const
-                    ).map(([key, label]) => (
-                      <button
-                        key={key}
-                        onClick={() => setPosition(key)}
-                        className={cn(
-                          "flex-1 py-2 text-xs font-medium transition-colors",
-                          position === key
-                            ? "bg-white/10 text-white"
-                            : "text-zinc-400 hover:bg-white/5"
-                        )}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <CollapsibleSection title="Text">
-                <div>
-                  <div className="flex items-baseline justify-between pb-2">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-                      Size
-                    </p>
-                    <span className="text-[10px] tabular-nums text-zinc-500">
-                      {size > 0 ? `${size}px` : "Auto"}
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={20}
-                    max={200}
-                    step={1}
-                    value={size > 0 ? size : 60}
-                    onChange={(e) => {
-                      const v = Number(e.target.value);
-                      setSize(v === 60 ? 0 : v);
-                    }}
-                    onDoubleClick={() => setSize(0)}
-                    className="h-1 w-full accent-primary-500"
-                    aria-label="Caption size"
-                  />
-                </div>
-
-                <div>
-                  <div className="flex items-baseline justify-between pb-2">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-                      Words per screen
-                    </p>
-                    <span className="text-[10px] tabular-nums text-zinc-500">
-                      {wordsPerCue > 0 ? `${wordsPerCue} word${wordsPerCue === 1 ? "" : "s"}` : "Off"}
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={1}
-                    max={12}
-                    step={1}
-                    value={wordsPerCue > 0 ? wordsPerCue : 1}
-                    onChange={(e) => setWordsPerCue(Number(e.target.value))}
-                    onDoubleClick={() => setWordsPerCue(0)}
-                    className="h-1 w-full accent-primary-500"
-                    aria-label="Words per screen"
-                  />
-                  <p className="pt-1 text-[10px] leading-snug text-zinc-600">
-                    Show N words at a time · double-click the slider to turn off
-                  </p>
-                </div>
-
-                <div>
-                  <div className="flex items-baseline justify-between pb-2">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-                      Caption width
-                    </p>
-                    <span className="text-[10px] tabular-nums text-zinc-500">{capWidth}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={30}
-                    max={100}
-                    step={5}
-                    value={capWidth}
-                    onChange={(e) => setCapWidth(Number(e.target.value))}
-                    className="h-1 w-full accent-primary-500"
-                    aria-label="Caption width"
-                  />
-                  <p className="pt-1 text-[10px] leading-snug text-zinc-600">
-                    How wide the caption box gets before text wraps
-                  </p>
-                </div>
-
-                <div>
-                  <div className="flex items-baseline justify-between pb-2">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-                      Letter spacing
-                    </p>
-                    <span className="text-[10px] tabular-nums text-zinc-500">
-                      {letterSpacing === 0 ? "Off" : `${letterSpacing}%`}
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={-10}
-                    max={100}
-                    step={5}
-                    value={letterSpacing}
-                    onChange={(e) => setLetterSpacing(Number(e.target.value))}
-                    onDoubleClick={() => setLetterSpacing(0)}
-                    className="h-1 w-full accent-primary-500"
-                    aria-label="Letter spacing"
-                  />
-                  <p className="pt-1 text-[10px] leading-snug text-zinc-600">
-                    Space between caption letters · double-click the slider to reset
-                  </p>
-                </div>
-
-                <div>
-                  <div className="flex items-baseline justify-between pb-2">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-                      Word spacing
-                    </p>
-                    <span className="text-[10px] tabular-nums text-zinc-500">
-                      {wordSpacing === 0 ? "Off" : `+${wordSpacing}`}
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={5}
-                    step={1}
-                    value={wordSpacing}
-                    onChange={(e) => setWordSpacing(Number(e.target.value))}
-                    onDoubleClick={() => setWordSpacing(0)}
-                    className="h-1 w-full accent-primary-500"
-                    aria-label="Word spacing"
-                  />
-                  <p className="pt-1 text-[10px] leading-snug text-zinc-600">
-                    Extra space between words · double-click the slider to turn off
-                  </p>
-                </div>
-                </CollapsibleSection>
-
-                <div>
-                  <p className="pb-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-                    Text colour
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {TEXT_COLORS.map((c) => (
-                      <button
-                        key={c}
-                        onClick={() => setTextColor(c)}
-                        aria-label={c === "#ffffff" ? "Template default" : c}
-                        className={cn(
-                          "h-7 w-7 rounded-full border transition-transform",
-                          textColor.toLowerCase() === c.toLowerCase()
-                            ? "scale-110 border-primary-500 ring-2 ring-primary-500/40"
-                            : "border-white/20 hover:scale-105"
-                        )}
-                        style={{ backgroundColor: c }}
-                      />
-                    ))}
-                  </div>
-                  <p className="pt-1.5 text-[10px] text-zinc-600">
-                    White keeps the caption template's own default colour
-                  </p>
-                </div>
-                <div>
-                  <p className="pb-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-                    Animation
-                  </p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {CAPTION_ANIMS.map((a) => (
-                      <button
-                        key={a.id}
-                        onClick={() => setCaptionAnim(a.id)}
-                        className={cn(
-                          "rounded-full border px-2.5 py-1 text-[10px] font-medium transition-colors",
-                          captionAnim === a.id
-                            ? "border-primary-500 bg-primary-500/10 text-primary-200"
-                            : "border-white/10 bg-white/[0.03] text-zinc-300 hover:border-white/20"
-                        )}
-                      >
-                        {a.label}
-                      </button>
-                    ))}
-                  </div>
-                  <p className="pt-1.5 text-[10px] text-zinc-600">
-                    How caption words behave while they are spoken
-                  </p>
-                </div>
-
-                <div className="border-t border-white/10 pt-4">
-                  <div className="flex items-center justify-between pb-2">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-                      Text overlays
-                    </p>
-                    <button
-                      onClick={addTextOverlay}
-                      disabled={overlays.length >= 10}
-                      className="rounded-md bg-primary-500/20 px-2.5 py-1 text-[11px] font-medium text-primary-200 hover:bg-primary-500/30 disabled:opacity-40"
-                    >
-                      + Add text
-                    </button>
-                  </div>
-                  {overlays.length === 0 ? (
-                    <p className="text-[10px] leading-relaxed text-zinc-600">
-                      Add standalone text — titles, labels, callouts. Drag it anywhere on the
-                      video, pick the font, size and colour, and it renders exactly where you
-                      placed it.
-                    </p>
-                  ) : (
-                    <div className="space-y-3">
-                      <div className="flex flex-wrap gap-1.5">
-                        {overlays.map((ov, i) => (
-                          <button
-                            key={ov.id}
-                            onClick={() => setSelectedOverlayId(ov.id)}
-                            className={cn(
-                              "max-w-[140px] truncate rounded-full border px-2.5 py-1 text-[10px] font-medium transition-colors",
-                              selectedOverlayId === ov.id
-                                ? "border-primary-500 bg-primary-500/10 text-primary-200"
-                                : "border-white/10 bg-white/[0.03] text-zinc-300 hover:border-white/20"
-                            )}
-                          >
-                            {i + 1}. {ov.text || "Text"}
-                          </button>
-                        ))}
-                      </div>
-                      {selectedOverlay && (
-                        <div className="space-y-3 rounded-lg border border-white/10 bg-white/[0.03] p-3">
-                          <textarea
-                            value={selectedOverlay.text}
-                            onChange={(e) =>
-                              patchOverlay(selectedOverlay.id, { text: e.target.value.slice(0, 200) })
-                            }
-                            rows={2}
-                            maxLength={200}
-                            placeholder="Overlay text — Enter for a new line"
-                            className="w-full resize-none rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm outline-none placeholder:text-zinc-600 focus:border-primary-500/60"
-                          />
-                          <div className="grid grid-cols-3 gap-1.5">
-                            {CAPTION_FONTS.slice(0, 9).map((f) => (
-                              <button
-                                key={f.key}
-                                onClick={() => patchOverlay(selectedOverlay.id, { font: f.key })}
-                                style={{ fontFamily: f.cssVar }}
-                                className={cn(
-                                  "truncate rounded-md border px-2 py-1 text-[10px] transition-colors",
-                                  selectedOverlay.font === f.key
-                                    ? "border-primary-500 bg-primary-500/10 text-primary-200"
-                                    : "border-white/10 text-zinc-300 hover:border-white/25"
-                                )}
-                              >
-                                {f.label}
-                              </button>
-                            ))}
-                          </div>
-                          <div>
-                            <div className="flex items-baseline justify-between pb-1">
-                              <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-                                Size
-                              </p>
-                              <span className="text-[10px] tabular-nums text-zinc-500">
-                                {selectedOverlay.size}px
-                              </span>
-                            </div>
-                            <input
-                              type="range"
-                              min={20}
-                              max={200}
-                              step={1}
-                              value={selectedOverlay.size}
-                              onChange={(e) =>
-                                patchOverlay(selectedOverlay.id, { size: Number(e.target.value) })
-                              }
-                              onDoubleClick={() => patchOverlay(selectedOverlay.id, { size: 60 })}
-                              className="h-1 w-full accent-primary-500"
-                              aria-label="Overlay size"
-                            />
-                            <p className="pt-1 text-[10px] leading-snug text-zinc-600">
-                              Same px scale as the caption Size slider — 60px overlay = 60px caption
-                            </p>
-                          </div>
-
-                          <div>
-                            <div className="flex items-baseline justify-between pb-1">
-                              <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-                                Width
-                              </p>
-                              <span className="text-[10px] tabular-nums text-zinc-500">
-                                {selectedOverlay.width ?? 90}%
-                              </span>
-                            </div>
-                            <input
-                              type="range"
-                              min={20}
-                              max={100}
-                              step={5}
-                              value={selectedOverlay.width ?? 90}
-                              onChange={(e) =>
-                                patchOverlay(selectedOverlay.id, { width: Number(e.target.value) })
-                              }
-                              className="h-1 w-full accent-primary-500"
-                              aria-label="Overlay width"
-                            />
-                          </div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            {TEXT_COLORS.map((c) => (
-                              <button
-                                key={c}
-                                onClick={() => patchOverlay(selectedOverlay.id, { color: c })}
-                                aria-label={`Overlay colour ${c}`}
-                                className={cn(
-                                  "h-6 w-6 rounded-full border transition-transform",
-                                  selectedOverlay.color.toLowerCase() === c.toLowerCase()
-                                    ? "scale-110 border-primary-500 ring-2 ring-primary-500/40"
-                                    : "border-white/20 hover:scale-105"
-                                )}
-                                style={{ backgroundColor: c }}
-                              />
-                            ))}
-                          </div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <button
-                              onClick={() => patchOverlay(selectedOverlay.id, { bold: !selectedOverlay.bold })}
-                              className={cn(
-                                "rounded-full border px-2.5 py-1 text-[10px] font-medium transition-colors",
-                                selectedOverlay.bold
-                                  ? "border-primary-500 bg-primary-500/15 text-primary-200"
-                                  : "border-white/10 text-zinc-400 hover:border-white/25"
-                              )}
-                            >
-                              Bold
-                            </button>
-                            <button
-                              onClick={() => patchOverlay(selectedOverlay.id, { bg: !selectedOverlay.bg })}
-                              className={cn(
-                                "rounded-full border px-2.5 py-1 text-[10px] font-medium transition-colors",
-                                selectedOverlay.bg
-                                  ? "border-primary-500 bg-primary-500/15 text-primary-200"
-                                  : "border-white/10 text-zinc-400 hover:border-white/25"
-                              )}
-                            >
-                              Box
-                            </button>
-                            <button
-                              onClick={() => patchOverlay(selectedOverlay.id, { x: 50 })}
-                              className="rounded-full border border-white/10 px-2.5 py-1 text-[10px] font-medium text-zinc-400 hover:border-white/25"
-                            >
-                              Center H
-                            </button>
-                            <button
-                              onClick={() => patchOverlay(selectedOverlay.id, { y: 50 })}
-                              className="rounded-full border border-white/10 px-2.5 py-1 text-[10px] font-medium text-zinc-400 hover:border-white/25"
-                            >
-                              Center V
-                            </button>
-                            <button
-                              onClick={() => removeTextOverlay(selectedOverlay.id)}
-                              className="ml-auto rounded-full border border-red-500/40 px-2.5 py-1 text-[10px] font-medium text-red-300 hover:bg-red-500/15"
-                            >
-                              Delete
-                            </button>
-                          </div>
-                          <p className="text-[10px] text-zinc-600">
-                            Drag the text on the video to move it · hold Shift while dragging to
-                            snap to the center lines
-                          </p>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {tab === "music" && (
-              <div className="space-y-4">
-                <div className="rounded-lg border border-white/10 bg-white/[0.03] p-3">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-                    Current track
-                  </p>
-                  <p className="pt-1 text-sm text-zinc-200">
-                    {project?.music_title
-                      ? `${project.music_title}${project.music_artist ? ` — ${project.music_artist}` : ""}`
-                      : "No music set"}
-                  </p>
-                </div>
-
-                <button
-                  onClick={() => void aiPickMusic()}
-                  disabled={aiMusicBusy}
-                  className="w-full rounded-lg bg-primary-500/20 px-3 py-2 text-xs font-semibold text-primary-200 hover:bg-primary-500/30 disabled:opacity-50"
-                >
-                  {aiMusicBusy ? "Picking…" : "AI pick from transcript (10 credits)"}
-                </button>
-
-                <div>
-                  <p className="pb-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-                    Mood
-                  </p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {MUSIC_MOODS.map((m) => (
-                      <button
-                        key={m}
-                        onClick={() => {
-                          setMusicTabMood(m);
-                          void loadMusicCatalog(m);
-                        }}
-                        className={cn(
-                          "rounded-full border px-2.5 py-1 text-[10px] font-medium capitalize transition-colors",
-                          musicTabMood === m
-                            ? "border-primary-500 bg-primary-500/15 text-primary-200"
-                            : "border-white/10 text-zinc-400 hover:border-white/25"
-                        )}
-                      >
-                        {m}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="relative">
-                  <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
-                  <input
-                    value={musicQuery}
-                    onChange={(e) => setMusicQuery(e.target.value)}
-                    placeholder="Search tracks or artists…"
-                    className="w-full rounded-lg border border-white/10 bg-white/[0.04] py-2 pl-8 pr-3 text-xs text-zinc-100 outline-none placeholder:text-zinc-600 focus:border-primary-500/60"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  {musicLoading && <p className="text-xs text-zinc-500">Loading catalog…</p>}
-                  {musicFiltered.map((track) => (
-                    <div
-                      key={track.id}
-                      className="flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.03] p-2 transition-colors hover:border-white/20"
-                    >
-                      <button
-                        onClick={() => previewMusicTrack(track)}
-                        aria-label="Preview"
-                        className="shrink-0 rounded-full bg-white/10 p-1.5 text-zinc-200 hover:bg-white/20"
-                      >
-                        {musicPlaying === track.id ? (
-                          <Pause className="h-3.5 w-3.5" />
-                        ) : (
-                          <Play className="h-3.5 w-3.5" />
-                        )}
-                      </button>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-xs text-zinc-200">{track.name}</p>
-                        <p className="truncate text-[10px] text-zinc-500">{track.artist}</p>
-                      </div>
-                      <button
-                        onClick={() => void applyMusicTrack(track)}
-                        className="shrink-0 rounded-full bg-white px-2.5 py-1 text-[10px] font-semibold text-black hover:bg-zinc-200"
-                      >
-                        Use
-                      </button>
-                    </div>
-                  ))}
-                  {!musicLoading && musicFiltered.length === 0 && musicTracks !== null && (
-                    <p className="text-xs text-zinc-500">
-                      No tracks match{musicQuery ? ` "${musicQuery}"` : " this mood"} — try
-                      another mood.
-                    </p>
-                  )}
-                </div>
-
-                <p className="text-[10px] leading-relaxed text-zinc-600">
-                  Applies to the project's background music. Re-render this clip to hear the
-                  new track.
-                </p>
-              </div>
-            )}
-
-            {tab === "brand" && (
-              <div className="space-y-6">
-                <div>
-                  <div className="flex items-center justify-between pb-2">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-                      Stroke
-                    </p>
-                    <button
-                      role="switch"
-                      aria-checked={stroke}
-                      onClick={() => setStroke((v) => !v)}
-                      className={cn(
-                        "relative h-5 w-9 rounded-full transition-colors",
-                        stroke ? "bg-primary-500" : "bg-zinc-700"
-                      )}
-                    >
-                      <span
-                        className={cn(
-                          "absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all",
-                          stroke ? "left-[18px]" : "left-0.5"
-                        )}
-                      />
-                    </button>
-                  </div>
-                  <div className={cn("space-y-3", !stroke && "pointer-events-none opacity-40")}>
-                    <div className="flex flex-wrap gap-2">
-                      {["#000000", "#ffffff", "#ff5d1c", "#111111"].map((c) => (
-                        <button
-                          key={c}
-                          onClick={() => setStrokeColor(c)}
-                          aria-label={`Stroke ${c}`}
-                          className={cn(
-                            "h-6 w-6 rounded-full border",
-                            strokeColor.toLowerCase() === c.toLowerCase()
-                              ? "border-primary-500 ring-2 ring-primary-500/40"
-                              : "border-white/20"
-                          )}
-                          style={{ backgroundColor: c }}
-                        />
-                      ))}
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <span className="w-10 text-[10px] text-zinc-500">{strokeSize}px</span>
-                      <input
-                        type="range"
-                        min={1}
-                        max={10}
-                        value={strokeSize}
-                        onChange={(e) => setStrokeSize(Number(e.target.value))}
-                        className="h-1 flex-1 accent-primary-500"
-                        aria-label="Stroke size"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div>
-                  <div className="flex items-center justify-between pb-2">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-                      Drop shadow
-                    </p>
-                    <button
-                      role="switch"
-                      aria-checked={shadow}
-                      onClick={() => setShadow((v) => !v)}
-                      className={cn(
-                        "relative h-5 w-9 rounded-full transition-colors",
-                        shadow ? "bg-primary-500" : "bg-zinc-700"
-                      )}
-                    >
-                      <span
-                        className={cn(
-                          "absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all",
-                          shadow ? "left-[18px]" : "left-0.5"
-                        )}
-                      />
-                    </button>
-                  </div>
-                  <div className={cn("space-y-3", !shadow && "pointer-events-none opacity-40")}>
-                    <div className="flex flex-wrap gap-2">
-                      {["#000000", "#ffffff", "#1e1b4b", "#111111"].map((c) => (
-                        <button
-                          key={c}
-                          onClick={() => setShadowColor(c)}
-                          aria-label={`Shadow ${c}`}
-                          className={cn(
-                            "h-6 w-6 rounded-full border",
-                            shadowColor.toLowerCase() === c.toLowerCase()
-                              ? "border-primary-500 ring-2 ring-primary-500/40"
-                              : "border-white/20"
-                          )}
-                          style={{ backgroundColor: c }}
-                        />
-                      ))}
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <span className="w-10 text-[10px] text-zinc-500">{shadowSize}px</span>
-                      <input
-                        type="range"
-                        min={1}
-                        max={10}
-                        value={shadowSize}
-                        onChange={(e) => setShadowSize(Number(e.target.value))}
-                        className="h-1 flex-1 accent-primary-500"
-                        aria-label="Shadow size"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <p className="text-[10px] leading-relaxed text-zinc-600">
-                  Brand effects render with your caption template and apply to every
-                  word-synced caption in this clip.
-                </p>
-              </div>
-            )}
-          </div>
-        </aside>
       </div>
 
-      {/* ---------- Toolbar ---------- */}
-      <div className="flex flex-wrap items-center gap-2 border-t border-white/[0.07] bg-white/[0.015] px-3 py-2 sm:px-5">
-        <button
-          onClick={undo}
-          disabled={historyLen.past === 0}
-          aria-label="Undo (Cmd+Z)"
-          title="Undo (⌘Z)"
-          className="flex items-center gap-1.5 rounded-lg border border-white/[0.06] bg-white/[0.03] px-3 py-1.5 text-sm font-medium text-zinc-200 transition-colors hover:bg-white/[0.07] disabled:opacity-40"
-        >
-          <Undo2 className="h-4 w-4" /> Undo
-        </button>
-        <button
-          onClick={redo}
-          disabled={historyLen.future === 0}
-          aria-label="Redo (Cmd+Shift+Z)"
-          title="Redo (⌘⇧Z)"
-          className="flex items-center gap-1.5 rounded-lg border border-white/[0.06] bg-white/[0.03] px-3 py-1.5 text-sm font-medium text-zinc-200 transition-colors hover:bg-white/[0.07] disabled:opacity-40"
-        >
-          <Redo2 className="h-4 w-4" /> Redo
-        </button>
-        <button
+      {/* ---------- Timeline toolbar ---------- */}
+      <div className="flex h-10 shrink-0 items-center gap-1 border-t border-border bg-card px-2">
+        <ToolButton label="Undo" shortcut="⌘Z" onClick={undo} disabled={historyLen.past === 0}>
+          <Undo2 className="h-4 w-4" />
+        </ToolButton>
+        <ToolButton label="Redo" shortcut="⌘⇧Z" onClick={redo} disabled={historyLen.future === 0}>
+          <Redo2 className="h-4 w-4" />
+        </ToolButton>
+        <span className="mx-1 h-5 w-px bg-border" aria-hidden />
+        <ToolButton
+          label={`Split at ${formatClock(clamp(playheadSource - startTime, 0, clipDuration))}`}
+          shortcut="S"
           onClick={() => void handleSplit()}
           disabled={saving}
-          className="flex items-center gap-2 rounded-lg border border-white/[0.06] bg-white/[0.03] px-3 py-1.5 text-sm font-medium text-zinc-200 transition-colors hover:bg-white/[0.07] disabled:opacity-50"
         >
           <Scissors className="h-4 w-4" />
-          Split at {formatClock(clamp(playheadSource - startTime, 0, clipDuration))}
-          <span className="rounded border border-white/20 px-1 text-[10px] text-zinc-400">S</span>
-        </button>
-        <button
-          onClick={() => void handleDuplicate()}
-          disabled={saving}
-          className="flex items-center gap-2 rounded-lg border border-white/[0.06] bg-white/[0.03] px-3 py-1.5 text-sm font-medium text-zinc-200 transition-colors hover:bg-white/[0.07] disabled:opacity-50"
-        >
-          <span className="text-[13px]">⧉</span>
-          Duplicate
-        </button>
+        </ToolButton>
+        <ToolButton label="Duplicate clip" onClick={() => void handleDuplicate()} disabled={saving}>
+          <Copy className="h-4 w-4" />
+        </ToolButton>
 
-        <div className="ml-auto flex items-center gap-2 sm:gap-3">
-          <button
-            onClick={() => setZoom((z) => clamp(z / 1.5, 4, 160))}
-            aria-label="Zoom out"
-            className="text-zinc-400 hover:text-white"
-          >
+        <div className="ml-auto flex items-center gap-1">
+          <ToolButton label="Zoom out" onClick={() => setZoom((z) => clamp(z / 1.5, 4, 160))}>
             <ZoomOut className="h-4 w-4" />
-          </button>
+          </ToolButton>
           <input
             type="range"
             min={4}
@@ -3045,24 +3082,17 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
             step={1}
             value={zoom}
             onChange={(e) => setZoom(Number(e.target.value))}
-            className="h-1 w-24 accent-primary-500 sm:w-40"
+            className="h-1 w-20 accent-primary sm:w-32"
             aria-label="Timeline zoom"
           />
-          <button
-            onClick={() => setZoom((z) => clamp(z * 1.5, 4, 160))}
-            aria-label="Zoom in"
-            className="text-zinc-400 hover:text-white"
-          >
+          <ToolButton label="Zoom in" onClick={() => setZoom((z) => clamp(z * 1.5, 4, 160))}>
             <ZoomIn className="h-4 w-4" />
-          </button>
-          <span className="text-xs tabular-nums text-zinc-500">
-            CLIP · {formatShort(clipDuration)}
-          </span>
+          </ToolButton>
         </div>
       </div>
 
       {/* ---------- Timeline ---------- */}
-      <div className="border-t border-white/[0.07] bg-[#09090c] px-2 pb-2">
+      <div className="shrink-0 border-t border-border bg-card">
         <ClipTimeline
           duration={clipDuration}
           runway={120}
@@ -3072,11 +3102,10 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
           onScrub={(t) => scrub(t + startTime)}
           pxPerSec={zoom}
           maxDuration={sourceDuration - startTime || undefined}
+          label={name || "Clip"}
+          captions={timelineCaptions}
+          thumbnails={filmstrip}
         />
-      </div>
-      <div className="flex items-center justify-between px-5 py-1.5 text-[10px] text-zinc-600">
-        <span>Source · drag edges to stretch the clip, runway is source material</span>
-        <span>Editing runs on your device · larger clips take longer · the result is saved to your uploaded clips</span>
       </div>
     </div>
   );

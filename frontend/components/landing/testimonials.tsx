@@ -56,7 +56,6 @@ export function Testimonials() {
     <section className="border-t py-24 md:py-32">
       <div className="container">
         <SectionHeading
-          eyebrow="Who it's for"
           title="Built for people who ship content every week"
           description="If you record long videos and need short ones, the pipeline is already wired for your workflow."
         />

@@ -39,3 +39,6 @@ temp/
 # accidental Windows temp-dump test videos at repo root
 UserstaratAppDataLocalTemp*.mp4
 __pycache__/
+
+# Per-developer Claude Code settings (hooks, permissions)
+.claude/settings.local.json

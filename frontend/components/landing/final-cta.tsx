@@ -8,10 +8,10 @@ import { ClipFrame, MOMENTS } from "@/components/landing/edit-bay";
 
 export function FinalCta() {
   return (
-    <section className="py-24 md:py-32">
+    <section id="final-cta" className="py-24 md:py-32">
       <div className="container">
         <FadeIn>
-          <div className="relative overflow-hidden rounded-[32px] bg-primary px-8 py-14 text-white md:px-16 md:py-20">
+          <div className="relative overflow-hidden rounded-[32px] bg-primary px-8 py-14 text-[#160b05] md:px-16 md:py-20">
             {/* a slight tone shift inside the orange, for depth */}
             <div
               aria-hidden
@@ -22,19 +22,19 @@ export function FinalCta() {
                 <h2 className="max-w-xl text-[36px] font-bold leading-[1.05] tracking-[-0.03em] md:text-[56px]">
                   Your next clip is already in your last episode
                 </h2>
-                <p className="mt-5 max-w-md text-lg leading-8 text-white/85">
+                <p className="mt-5 max-w-md text-lg leading-8 text-[#160b05]/80">
                   Paste a link and get captioned vertical clips back, ready to
                   post.
                 </p>
                 <div className="mt-8 flex flex-wrap items-center gap-4">
                   <Link
                     href="/signup"
-                    className="inline-flex h-12 items-center gap-2 rounded-full bg-white px-6 text-[15px] font-semibold text-[#1a1a1a] transition-[background-color,transform] duration-150 hover:bg-white/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-primary active:scale-[0.98]"
+                    className="inline-flex h-12 items-center gap-2 rounded-full bg-[#160b05] px-6 text-[15px] font-semibold text-white transition-[background-color,transform] duration-150 hover:bg-[#160b05]/85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#160b05] focus-visible:ring-offset-2 focus-visible:ring-offset-primary active:scale-[0.98]"
                   >
                     Start free
                     <ArrowRight className="h-4 w-4" />
                   </Link>
-                  <span className="text-sm text-white/80">
+                  <span className="text-sm text-[#160b05]/75">
                     60 free minutes every month · no credit card
                   </span>
                 </div>

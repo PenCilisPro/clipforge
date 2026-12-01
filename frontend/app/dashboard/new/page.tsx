@@ -107,6 +107,8 @@ function NewProjectForm() {
   const [tab, setTab] = useState<"url" | "upload">("url");
   const [dragOver, setDragOver] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Rights confirmation: required before any project is created.
+  const [rightsConfirmed, setRightsConfirmed] = useState(false);
   const [uploadPct, setUploadPct] = useState<number | null>(null);
 
   // What the pipeline should produce: AI clips (default) or just a transcript.
@@ -230,6 +232,7 @@ function NewProjectForm() {
         broll_enabled: brollEnabled,
         ...captionStyle,
         ...musicFields(),
+        rights_confirmed: rightsConfirmed,
         ...body,
       },
     });
@@ -237,6 +240,10 @@ function NewProjectForm() {
 
   async function handleUrlSubmit(event: FormEvent) {
     event.preventDefault();
+    if (!rightsConfirmed) {
+      toast.error("Confirm you have the rights to use this video first");
+      return;
+    }
     setBusy(true);
     try {
       await createProject({
@@ -265,6 +272,10 @@ function NewProjectForm() {
 
   async function handleUploadSubmit() {
     if (!file) return;
+    if (!rightsConfirmed) {
+      toast.error("Confirm you have the rights to use this video first");
+      return;
+    }
     setBusy(true);
     setUploadPct(0);
     try {
@@ -363,7 +374,8 @@ function NewProjectForm() {
                     onChange={(e) => setTitle(e.target.value)}
                   />
                 </div>
-                <Button type="submit" className="w-full" size="lg" disabled={busy}>
+<RightsCheckbox id="rights-url" checked={rightsConfirmed} onChange={setRightsConfirmed} />
+                <Button type="submit" className="w-full" size="lg" disabled={busy || !rightsConfirmed}>
                   {busy && <Loader2 className="animate-spin" />}
                   Create Project
                 </Button>
@@ -449,10 +461,12 @@ function NewProjectForm() {
                 />
               </div>
 
+              <RightsCheckbox id="rights-upload" checked={rightsConfirmed} onChange={setRightsConfirmed} />
+
               <Button
                 className="w-full"
                 size="lg"
-                disabled={!file || busy}
+                disabled={!file || busy || !rightsConfirmed}
                 onClick={handleUploadSubmit}
               >
                 {busy && <Loader2 className="animate-spin" />}
@@ -774,5 +788,40 @@ function NewProjectForm() {
         )}
       </div>
     </Reveal>
+  );
+}
+
+/** "I have the rights" confirmation shown above every create button. */
+function RightsCheckbox({
+  id,
+  checked,
+  onChange,
+}: {
+  id: string;
+  checked: boolean;
+  onChange: (value: boolean) => void;
+}) {
+  return (
+    <label htmlFor={id} className="flex items-start gap-2.5 text-sm text-muted-foreground">
+      <input
+        id={id}
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+        className="mt-0.5 h-4 w-4 shrink-0 accent-[hsl(var(--primary))]"
+      />
+      <span>
+        I own this video or have the creator&apos;s permission to clip and publish it, as
+        set out in the{" "}
+        <Link href="/terms" target="_blank" className="font-medium text-foreground underline underline-offset-4">
+          Terms
+        </Link>{" "}
+        and{" "}
+        <Link href="/copyright" target="_blank" className="font-medium text-foreground underline underline-offset-4">
+          Copyright Policy
+        </Link>
+        .
+      </span>
+    </label>
   );
 }
