@@ -1,7 +1,14 @@
 import { Router } from "express";
 import { z } from "zod";
 import { supabaseAdmin } from "../lib/supabase.js";
-import { remove as r2Remove, exists as r2Exists, objectSize, listByPrefix } from "../lib/r2.js";
+import {
+  remove as r2Remove,
+  exists as r2Exists,
+  objectSize,
+  listByPrefix,
+  presignGet,
+  r2Key,
+} from "../lib/r2.js";
 import { enqueuePipeline } from "../lib/queues.js";
 import { requireAuth } from "../middleware/auth.js";
 import { isProOrAdmin } from "../lib/tiers.js";
@@ -94,6 +101,9 @@ const createSchema = z
     music_title: z.string().trim().max(200).optional(),
     music_artist: z.string().trim().max(200).optional(),
     music_mood: z.enum(MUSIC_MOODS).optional(),
+    // The user ticked "I own this video or have permission to use it".
+    // Optional so older clients keep working; stored as an audit record.
+    rights_confirmed: z.boolean().optional(),
     ...captionDefaultsShape,
   })
   .refine((data) => data.source_type === "upload" || !!data.source_url, {
@@ -186,6 +196,7 @@ router.post("/api/projects", requireAuth, async (req, res, next) => {
         source_type: body.source_type,
         project_mode: body.mode,
         original_video_path: body.storage_path ?? null,
+        rights_confirmed_at: body.rights_confirmed ? new Date().toISOString() : null,
         status: "pending",
         clip_length_pref: body.clip_length_pref,
         clip_count_tier: body.clip_count_tier,
@@ -225,6 +236,48 @@ router.post("/api/projects", requireAuth, async (req, res, next) => {
   }
 });
 
+/**
+ * Best clip per project (highest virality score that has a thumbnail), with a
+ * short-lived signed thumbnail URL, for the dashboard project cards. Failures
+ * are swallowed: a missing cover must never break the project list.
+ */
+async function projectCovers(projects, userId) {
+  const covers = new Map();
+  const ids = projects.map((p) => p.id).slice(0, 60);
+  try {
+    const best = new Map();
+    for (let i = 0; i < ids.length; i += 30) {
+      const { data: clips, error } = await supabaseAdmin
+        .from("clips")
+        .select("id, project_id, user_id, virality_score, thumbnail_path")
+        .eq("user_id", userId)
+        .in("project_id", ids.slice(i, i + 30));
+      if (error) throw error;
+      for (const c of clips ?? []) {
+        // Only sign paths inside the caller's own folder.
+        if (typeof c.thumbnail_path !== "string" || !c.thumbnail_path.startsWith(`${userId}/`)) continue;
+        const cur = best.get(c.project_id);
+        if (!cur || (c.virality_score ?? -1) > (cur.virality_score ?? -1)) best.set(c.project_id, c);
+      }
+    }
+    await Promise.all(
+      [...best.values()].map(async (c) => {
+        const url = await presignGet(r2Key("assets", c.thumbnail_path), 60 * 60).catch(() => null);
+        if (url) {
+          covers.set(c.project_id, {
+            clip_id: c.id,
+            thumbnail_url: url,
+            score: c.virality_score != null ? Math.round(c.virality_score) : null,
+          });
+        }
+      })
+    );
+  } catch (err) {
+    console.warn("[projects] cover lookup failed:", err?.message ?? err);
+  }
+  return covers;
+}
+
 router.get("/api/projects", requireAuth, async (req, res, next) => {
   try {
     const { data, error } = await supabaseAdmin
@@ -233,7 +286,10 @@ router.get("/api/projects", requireAuth, async (req, res, next) => {
       .eq("user_id", req.user.id)
       .order("created_at", { ascending: false });
     if (error) throw error;
-    res.json({ projects: data });
+    const covers = await projectCovers(data ?? [], req.user.id);
+    res.json({
+      projects: (data ?? []).map((p) => ({ ...p, cover: covers.get(p.id) ?? null })),
+    });
   } catch (err) {
     next(err);
   }
@@ -327,67 +383,87 @@ router.post("/api/projects/:id/music", requireAuth, async (req, res, next) => {
   }
 });
 
+/**
+ * Delete a project and everything it owns: R2 objects (best effort) and the
+ * Firestore rows for its clips, jobs and scheduled posts. Firestore has no
+ * cascading deletes, so each child collection is cleared explicitly.
+ * Returns false when the project doesn't exist or isn't the user's.
+ */
+export async function deleteProjectCompletely(projectId, userId) {
+  const [{ data: project }, { data: clips }] = await Promise.all([
+    supabaseAdmin
+      .from("projects")
+      .select("original_video_path, music_storage_path")
+      .eq("id", projectId)
+      .eq("user_id", userId)
+      .single(),
+    supabaseAdmin
+      .from("clips")
+      .select("id, raw_clip_path, srt_path, storage_path, thumbnail_path, broll_json")
+      .eq("project_id", projectId)
+      .eq("user_id", userId),
+  ]);
+  if (!project) return false;
+
+  // Split uploads live as part-N files under a folder next to manifest.json
+  // — remove the whole folder, not just the manifest.
+  let sourcePaths = [project.original_video_path];
+  if (project.original_video_path?.endsWith("/manifest.json")) {
+    const folder = project.original_video_path.split("/").slice(0, -1).join("/");
+    const keys = await listByPrefix(`source-videos/${folder}/`).catch(() => []);
+    if (keys.length) {
+      sourcePaths = keys.map((k) => k.replace(/^source-videos\//, ""));
+    }
+  }
+
+  // B-roll segments the user uploaded live in user-uploads, referenced as
+  // "storage:user-uploads/<path>" inside clips.broll_json; the project's
+  // uploaded music track lives there too.
+  const uploadPaths = (clips ?? []).flatMap((c) =>
+    (Array.isArray(c.broll_json) ? c.broll_json : [])
+      .map((b) => String(b?.src ?? "").match(/^storage:user-uploads\/(.+)$/)?.[1])
+      .filter(Boolean)
+  );
+  if (project.music_storage_path) uploadPaths.push(project.music_storage_path);
+
+  const byBucket = {
+    "source-videos": sourcePaths,
+    clips: (clips ?? []).flatMap((c) => [c.raw_clip_path, c.srt_path, c.storage_path]),
+    assets: (clips ?? []).map((c) => c.thumbnail_path),
+    "user-uploads": uploadPaths,
+  };
+  const keys = Object.entries(byBucket).flatMap(([bucket, paths]) =>
+    paths.filter(Boolean).map((p) => `${bucket}/${p}`)
+  );
+  await r2Remove(keys).catch(() => {});
+
+  // Children first, so a failure part-way never leaves clips without a
+  // project that could still be found and retried.
+  const clipIds = (clips ?? []).map((c) => c.id);
+  for (let i = 0; i < clipIds.length; i += 30) {
+    const { error } = await supabaseAdmin
+      .from("scheduled_posts")
+      .delete()
+      .in("clip_id", clipIds.slice(i, i + 30));
+    if (error) throw error;
+  }
+  for (const table of ["jobs", "clips"]) {
+    const { error } = await supabaseAdmin.from(table).delete().eq("project_id", projectId);
+    if (error) throw error;
+  }
+  const { error } = await supabaseAdmin
+    .from("projects")
+    .delete()
+    .eq("id", projectId)
+    .eq("user_id", userId);
+  if (error) throw error;
+  return true;
+}
+
 router.delete("/api/projects/:id", requireAuth, async (req, res, next) => {
   try {
-    const projectId = req.params.id;
-
-    // Grab every storage path the project owns before the row (and its
-    // cascaded clips) disappears, then best-effort remove the objects so the
-    // buckets don't accumulate orphans. Storage failures never block deletion.
-    const [{ data: project }, { data: clips }] = await Promise.all([
-      supabaseAdmin
-        .from("projects")
-        .select("original_video_path, music_storage_path")
-        .eq("id", projectId)
-        .eq("user_id", req.user.id)
-        .single(),
-      supabaseAdmin
-        .from("clips")
-        .select("raw_clip_path, srt_path, storage_path, thumbnail_path, broll_json")
-        .eq("project_id", projectId)
-        .eq("user_id", req.user.id),
-    ]);
-    if (!project) return res.status(404).json({ error: "Project not found" });
-
-    // Split uploads live as part-N files under a folder next to manifest.json
-    // — remove the whole folder, not just the manifest.
-    let sourcePaths = [project.original_video_path];
-    if (project.original_video_path?.endsWith("/manifest.json")) {
-      const folder = project.original_video_path.split("/").slice(0, -1).join("/");
-      const keys = await listByPrefix(`source-videos/${folder}/`).catch(() => []);
-      if (keys.length) {
-        sourcePaths = keys.map((k) => k.replace(/^source-videos\//, ""));
-      }
-    }
-
-    // B-roll segments the user uploaded live in user-uploads, referenced as
-    // "storage:user-uploads/<path>" inside clips.broll_json; the project's
-    // uploaded music track lives there too.
-    const uploadPaths = (clips ?? []).flatMap((c) =>
-      (Array.isArray(c.broll_json) ? c.broll_json : [])
-        .map((b) => String(b?.src ?? "").match(/^storage:user-uploads\/(.+)$/)?.[1])
-        .filter(Boolean)
-    );
-    if (project.music_storage_path) uploadPaths.push(project.music_storage_path);
-
-    const byBucket = {
-      "source-videos": sourcePaths,
-      clips: (clips ?? []).flatMap((c) => [c.raw_clip_path, c.srt_path, c.storage_path]),
-      assets: (clips ?? []).map((c) => c.thumbnail_path),
-      "user-uploads": uploadPaths,
-    };
-    const keys = Object.entries(byBucket).flatMap(([bucket, paths]) =>
-      paths.filter(Boolean).map((p) => `${bucket}/${p}`)
-    );
-    await r2Remove(keys).catch(() => {});
-
-    // DB rows go by cascade: clips → jobs / scheduled_posts.
-    const { error } = await supabaseAdmin
-      .from("projects")
-      .delete()
-      .eq("id", projectId)
-      .eq("user_id", req.user.id);
-    if (error) throw error;
+    const found = await deleteProjectCompletely(req.params.id, req.user.id);
+    if (!found) return res.status(404).json({ error: "Project not found" });
     res.json({ ok: true });
   } catch (err) {
     next(err);

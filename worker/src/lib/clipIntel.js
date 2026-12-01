@@ -364,6 +364,38 @@ export function segmentSentences(rawWords) {
 // consumes it when present and degrades to text proxies when not.
 // =====================================================================
 
+/**
+ * Per-sentence loudness signals from the transcriber's envelope
+ * (transcript_json.audio_envelope = { hop: seconds, db: [dBFS...] }).
+ * Each line gets its peak loudness over the line plus the pause before it
+ * (a loud event in the silence leading into a line belongs to that line),
+ * scaled so [energy:HIGH] fires only on the video's own loud spikes. Returns null when there is no usable envelope.
+ */
+function audioSignalsFromEnvelope(sentences, envelope) {
+  const hop = Number(envelope?.hop);
+  const db = Array.isArray(envelope?.db) ? envelope.db.map(Number) : null;
+  if (!db || !db.length || !(hop > 0)) return null;
+  const voiced = db.filter((v) => Number.isFinite(v) && v > -50).sort((a, b) => a - b);
+  if (voiced.length < 10) return null;
+  const baseline = voiced[voiced.length >> 1];
+  // A spike is the loudest ~10% of the video and at least 6 dB over its
+  // typical level; normal speech swings a few dB, so the plain 3 dB bar
+  // would tag nearly every line and the tag would stop meaning anything.
+  const p90 = voiced[Math.floor(voiced.length * 0.9)];
+  const spikeAt = Math.max(baseline + 6, p90);
+  // Reported relative to the bar so LOUDNESS_SPIKE_DB keeps its meaning.
+  const offset = spikeAt - CONFIG.LOUDNESS_SPIKE_DB;
+  const signals = {};
+  for (const s of sentences) {
+    const from = Math.max(0, Math.floor((s.start - Math.min(s.gap ?? 0, 3)) / hop));
+    const to = Math.min(db.length - 1, Math.floor(s.end / hop));
+    let peak = -Infinity;
+    for (let i = from; i <= to; i++) if (Number.isFinite(db[i]) && db[i] > peak) peak = db[i];
+    if (Number.isFinite(peak)) signals[s.num] = { loudness_delta_db: peak - offset };
+  }
+  return signals;
+}
+
 function computeEmotionTags(sentences, audioSignals = null) {
   // Speaker baselines: median words-per-second per speaker, compared against
   // "the speaker's own average, not an absolute number" [A]. A calm speaker
@@ -2242,7 +2274,10 @@ export async function detectViralClips({
   const duration = Number(durationSeconds) > 0 ? Number(durationSeconds) : words[words.length - 1].end;
   const target = Math.max(1, Math.floor(Number(maxClips) || 5));
 
-  const tagMap = computeEmotionTags(sentences, audioSignals);
+  const tagMap = computeEmotionTags(
+    sentences,
+    audioSignals ?? audioSignalsFromEnvelope(sentences, transcriptJson?.audio_envelope)
+  );
   const genre = detectGenre(sentences);
 
   const styleNoteText = styleNote(shared.stylePrefs);
@@ -2585,7 +2620,10 @@ export async function scoreKnownClip({
   const s1 = sentences[parseId(endId) - 1];
   if (!s0 || !s1 || s0.idx > s1.idx) throw new Error(`invalid clip range ${startId}-${endId}`);
 
-  const tagMap = computeEmotionTags(sentences, audioSignals);
+  const tagMap = computeEmotionTags(
+    sentences,
+    audioSignals ?? audioSignalsFromEnvelope(sentences, transcriptJson?.audio_envelope)
+  );
   const genre = detectGenre(sentences);
   const judgePrompt = JUDGE_SYSTEM_PROMPT
     .replaceAll("{{GENRE_NOTE}}", GENRE_NOTES[genre.genre] ?? GENRE_NOTES.generic)

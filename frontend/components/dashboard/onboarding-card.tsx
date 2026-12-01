@@ -73,7 +73,15 @@ export function OnboardingCard({
   useEffect(() => {
     if (pipelineDone && !firedRef.current) {
       firedRef.current = true;
-      fireConfetti();
+      // Once per browser, not on every visit to Home while the card is open.
+      let seen = false;
+      try {
+        seen = localStorage.getItem("cf-onboarding-confetti") === "1";
+        localStorage.setItem("cf-onboarding-confetti", "1");
+      } catch {
+        // storage unavailable: celebrate anyway
+      }
+      if (!seen) fireConfetti();
     }
     if (!pipelineDone) firedRef.current = false;
   }, [pipelineDone]);
@@ -108,7 +116,7 @@ export function OnboardingCard({
             </span>
             <div>
               <h2 className="text-sm font-semibold">
-                {allDone ? "You're all set 🎉" : "Welcome to ClipForge"}
+                {allDone ? "You're all set" : "Welcome to ClipForge"}
               </h2>
               <p className="text-xs text-muted-foreground">
                 {allDone

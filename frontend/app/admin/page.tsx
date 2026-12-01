@@ -426,7 +426,7 @@ export default function AdminPage() {
       </div>
 
       <Tabs defaultValue="users">
-        <TabsList>
+        <TabsList className="max-w-full justify-start overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <TabsTrigger value="users">Users</TabsTrigger>
           <TabsTrigger value="upgrades">
             Upgrades

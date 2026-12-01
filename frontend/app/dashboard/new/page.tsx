@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { Suspense, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -107,6 +107,8 @@ function NewProjectForm() {
   const [tab, setTab] = useState<"url" | "upload">("url");
   const [dragOver, setDragOver] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Rights confirmation: required before any project is created.
+  const [rightsConfirmed, setRightsConfirmed] = useState(false);
   const [uploadPct, setUploadPct] = useState<number | null>(null);
 
   // What the pipeline should produce: AI clips (default) or just a transcript.
@@ -169,7 +171,7 @@ function NewProjectForm() {
   const [tracksLoading, setTracksLoading] = useState(false);
   const [selectedTrack, setSelectedTrack] = useState<MusicTrack | null>(null);
 
-  async function loadTracks(chosenMood: string) {
+  async function loadTracks(chosenMood: string, quiet = false) {
     setTracksLoading(true);
     setSelectedTrack(null);
     try {
@@ -177,16 +179,23 @@ function NewProjectForm() {
         `/api/music?mood=${encodeURIComponent(chosenMood)}`
       );
       setTracks(data.tracks);
-      if (!data.configured) {
+      if (!data.configured && !quiet) {
         toast.info("Music catalog isn't configured yet — create the project without music.");
       }
     } catch {
       setTracks([]);
-      toast.error("Couldn't load music — you can still create the project.");
+      if (!quiet) toast.error("Couldn't load music — you can still create the project.");
     } finally {
       setTracksLoading(false);
     }
   }
+
+  // The mood select starts on "upbeat"; load its tracks up front, since
+  // picking the already-selected mood never fires onValueChange.
+  useEffect(() => {
+    if (mode === "clips" && tracks == null && !tracksLoading) void loadTracks(mood, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode]);
 
   async function getUserId(): Promise<string> {
     const supabase = createClient();
@@ -230,18 +239,26 @@ function NewProjectForm() {
         broll_enabled: brollEnabled,
         ...captionStyle,
         ...musicFields(),
+        rights_confirmed: rightsConfirmed,
         ...body,
       },
     });
   }
 
-  async function handleUrlSubmit(event: FormEvent) {
-    event.preventDefault();
+  async function handleUrlSubmit() {
+    if (!/^https?:\/\/\S+\.\S+/.test(url.trim())) {
+      toast.error("Paste a full video link, starting with https://");
+      return;
+    }
+    if (!rightsConfirmed) {
+      toast.error("Confirm you have the rights to use this video first");
+      return;
+    }
     setBusy(true);
     try {
       await createProject({
         source_type: "url",
-        source_url: url,
+        source_url: url.trim(),
         title: title || null,
       });
       toast.success("Project created", {
@@ -258,13 +275,26 @@ function NewProjectForm() {
     }
   }
 
+  function handleCreate() {
+    if (busy) return;
+    if (tab === "upload") void handleUploadSubmit();
+    else void handleUrlSubmit();
+  }
+
   function pickFile(event: ChangeEvent<HTMLInputElement>) {
     const selected = event.target.files?.[0];
     if (selected) setFile(selected);
   }
 
   async function handleUploadSubmit() {
-    if (!file) return;
+    if (!file) {
+      toast.error("Choose a video file to upload first");
+      return;
+    }
+    if (!rightsConfirmed) {
+      toast.error("Confirm you have the rights to use this video first");
+      return;
+    }
     setBusy(true);
     setUploadPct(0);
     try {
@@ -342,7 +372,7 @@ function NewProjectForm() {
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <form onSubmit={handleUrlSubmit} className="space-y-4">
+              <form onSubmit={(e) => { e.preventDefault(); handleCreate(); }} className="space-y-4">
                 <div className="space-y-1.5">
                   <Label htmlFor="url">Link</Label>
                   <Input
@@ -363,10 +393,6 @@ function NewProjectForm() {
                     onChange={(e) => setTitle(e.target.value)}
                   />
                 </div>
-                <Button type="submit" className="w-full" size="lg" disabled={busy}>
-                  {busy && <Loader2 className="animate-spin" />}
-                  Create Project
-                </Button>
               </form>
             </CardContent>
           </Card>
@@ -448,16 +474,6 @@ function NewProjectForm() {
                   onChange={(e) => setTitle(e.target.value)}
                 />
               </div>
-
-              <Button
-                className="w-full"
-                size="lg"
-                disabled={!file || busy}
-                onClick={handleUploadSubmit}
-              >
-                {busy && <Loader2 className="animate-spin" />}
-                Upload &amp; Create Project
-              </Button>
             </CardContent>
           </Card>
         </TabsContent>
@@ -773,6 +789,59 @@ function NewProjectForm() {
           </>
         )}
       </div>
+
+      {/* One create action for both sources, after every setting. */}
+      <div className="sticky bottom-0 z-10 -mx-4 mt-8 border-t bg-background px-4 pb-4 pt-4 md:-mx-6 md:px-6">
+        <RightsCheckbox id="rights" checked={rightsConfirmed} onChange={setRightsConfirmed} />
+        <Button
+          className="mt-3 w-full"
+          size="lg"
+          disabled={busy || !rightsConfirmed || (tab === "upload" ? !file : !url.trim())}
+          onClick={handleCreate}
+        >
+          {busy && <Loader2 className="animate-spin" />}
+          {busy && uploadPct != null
+            ? `Uploading… ${uploadPct}%`
+            : tab === "upload"
+              ? mode === "transcript" ? "Upload & transcribe" : "Upload & create clips"
+              : mode === "transcript" ? "Create transcript" : "Create clips"}
+        </Button>
+      </div>
     </Reveal>
+  );
+}
+
+/** "I have the rights" confirmation shown above the create button. */
+function RightsCheckbox({
+  id,
+  checked,
+  onChange,
+}: {
+  id: string;
+  checked: boolean;
+  onChange: (value: boolean) => void;
+}) {
+  return (
+    <label htmlFor={id} className="flex items-start gap-2.5 text-sm text-muted-foreground">
+      <input
+        id={id}
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+        className="mt-0.5 h-4 w-4 shrink-0 accent-[hsl(var(--primary))]"
+      />
+      <span>
+        I own this video or have the creator&apos;s permission to clip and publish it, as
+        set out in the{" "}
+        <Link href="/terms" target="_blank" className="font-medium text-foreground underline underline-offset-4">
+          Terms
+        </Link>{" "}
+        and{" "}
+        <Link href="/copyright" target="_blank" className="font-medium text-foreground underline underline-offset-4">
+          Copyright Policy
+        </Link>
+        .
+      </span>
+    </label>
   );
 }

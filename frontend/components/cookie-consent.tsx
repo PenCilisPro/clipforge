@@ -40,8 +40,9 @@ export function CookieConsent() {
           We use cookies
         </div>
         <p className="text-xs leading-relaxed text-muted-foreground">
-          ClipForge uses essential cookies to keep you signed in, plus optional
-          analytics to improve the product. See our{" "}
+          ClipForge uses essential cookies and browser storage to keep you
+          signed in and remember your settings. We don&apos;t use advertising
+          cookies. See our{" "}
           <Link href="/privacy" className="underline hover:text-foreground">
             Privacy Policy
           </Link>{" "}

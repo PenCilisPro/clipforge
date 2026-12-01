@@ -7,9 +7,11 @@ export function cn(...inputs: ClassValue[]) {
 
 export function formatDuration(seconds: number): string {
   const s = Math.max(0, Math.round(seconds));
-  const m = Math.floor(s / 60);
-  const rem = s % 60;
-  return `${m}:${rem.toString().padStart(2, "0")}`;
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const rem = (s % 60).toString().padStart(2, "0");
+  // Hours only when needed: 0:34, 62:47 → 1:02:47, 3:00:00.
+  return h > 0 ? `${h}:${m.toString().padStart(2, "0")}:${rem}` : `${m}:${rem}`;
 }
 
 export function formatDateTime(iso: string | Date): string {

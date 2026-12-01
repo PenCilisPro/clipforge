@@ -497,9 +497,14 @@ class FirestoreQuery {
 
       if (type === "delete") {
         const rows = await this._queryRows();
-        const batch = db().batch();
-        for (const row of rows) batch.delete(db().collection(this.table).doc(row.id));
-        await batch.commit();
+        // Firestore caps a batch at 500 writes.
+        for (let i = 0; i < rows.length; i += 450) {
+          const batch = db().batch();
+          for (const row of rows.slice(i, i + 450)) {
+            batch.delete(db().collection(this.table).doc(row.id));
+          }
+          await batch.commit();
+        }
         return { data: rows, error: null, status: 200, statusText: "OK" };
       }
     } catch (e) {
