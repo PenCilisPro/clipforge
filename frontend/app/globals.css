@@ -116,3 +116,11 @@ html {
   from { transform: translateY(14px); opacity: 0; }
   to { transform: translateY(0); opacity: 1; }
 }
+
+/* Browser surfaces, themed from the existing palette. */
+@layer base {
+  h1, h2, h3 { text-wrap: balance; }
+  p { text-wrap: pretty; }
+  ::selection { background: hsl(var(--primary) / 0.3); color: hsl(var(--foreground)); }
+  input, textarea { caret-color: hsl(var(--primary)); }
+}

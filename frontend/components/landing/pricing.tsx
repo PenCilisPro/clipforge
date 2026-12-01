@@ -133,7 +133,6 @@ export function Pricing() {
       <div className="container">
         <div className="flex flex-col gap-8 md:flex-row md:items-end md:justify-between">
           <SectionHeading
-            eyebrow="Pricing"
             title="Pricing by the minute of video"
             description="Start free. Upgrade when you're posting every week."
           />

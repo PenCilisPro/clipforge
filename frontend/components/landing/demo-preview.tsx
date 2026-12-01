@@ -25,7 +25,6 @@ export function DemoPreview() {
       <div className="container">
         <SectionHeading
           center
-          eyebrow="Before and after"
           title="The same minute, before and after"
           description="Raw landscape footage on the left. The vertical clip ClipForge cut from it on the right."
         />
