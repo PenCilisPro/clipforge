@@ -7,14 +7,14 @@
 // xcconfig treats "//" as a comment, so URLs are written https:/$()/host.
 
 // Your Express backend (the website's NEXT_PUBLIC_API_URL)
-CLIPFORGE_API_URL = https:/$()/your-backend.example.com
+CLIPFORGE_API_URL = https:/$()/site--backend--g86pfvxlf568.code.run
 // Your website, for the Terms / Privacy links
-CLIPFORGE_WEB_URL = https:/$()/your-frontend.example.com
+CLIPFORGE_WEB_URL = https:/$()/clipforge-frontend-zeta.vercel.app
 
 // From GoogleService-Info.plist
-FIREBASE_API_KEY = REPLACE_ME            // API_KEY
+FIREBASE_API_KEY = AIzaSyAf64UIJk2TddlfUA7Piwaf4xgaBdl9c94  // same key the website uses
 FIREBASE_GOOGLE_APP_ID = REPLACE_ME      // GOOGLE_APP_ID, looks like 1:1234567890:ios:abc123
-FIREBASE_GCM_SENDER_ID = REPLACE_ME      // GCM_SENDER_ID
+FIREBASE_GCM_SENDER_ID = 993932730975    // GCM_SENDER_ID
 FIREBASE_PROJECT_ID = clipforge-ai-8326b // PROJECT_ID
 GOOGLE_CLIENT_ID = REPLACE_ME            // CLIENT_ID
 GOOGLE_REVERSED_CLIENT_ID = REPLACE_ME   // REVERSED_CLIENT_ID
