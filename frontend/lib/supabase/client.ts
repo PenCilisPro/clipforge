@@ -26,6 +26,7 @@ import {
   setDoc,
   where,
 } from "firebase/firestore";
+import { isNativeApp, nativeSignIn } from "@/lib/native";
 
 /**
  * Supabase-compatible browser client backed by Firebase.
@@ -380,16 +381,23 @@ function createClient() {
         { provider }: { provider: string; options?: unknown },
         _options?: unknown
       ) {
-        if (provider !== "google") {
+        if (provider !== "google" && provider !== "apple") {
           return { data: { provider }, error: { message: `Unsupported provider: ${provider}` } };
         }
         try {
-          await signInWithPopup(auth, new GoogleAuthProvider());
+          if (isNativeApp()) {
+            // iOS app: popups are blocked by Google inside web views.
+            await nativeSignIn(provider);
+          } else if (provider === "google") {
+            await signInWithPopup(auth, new GoogleAuthProvider());
+          } else {
+            return { data: { provider }, error: { message: "Apple sign-in is only available in the iOS app" } };
+          }
           return { data: { provider }, error: null };
         } catch (e) {
           return {
             data: { provider },
-            error: { message: e instanceof Error ? e.message : "Google sign in failed" },
+            error: { message: e instanceof Error ? e.message : "Sign in failed" },
           };
         }
       },
