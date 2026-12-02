@@ -1,0 +1,56 @@
+# Xcode project definition. Generate ClipForge.xcodeproj with:
+#   brew install xcodegen && cd ios && xcodegen
+# The .xcodeproj is generated and gitignored; edit this file instead.
+name: ClipForge
+options:
+  bundleIdPrefix: app.clipforge
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+
+packages:
+  Firebase:
+    url: https://github.com/firebase/firebase-ios-sdk
+    from: "12.0.0"
+  GoogleSignIn:
+    url: https://github.com/google/GoogleSignIn-iOS
+    from: "8.0.0"
+
+settings:
+  base:
+    # Swift 5 language mode: Swift 6 strict concurrency would turn many
+    # warnings into errors without adding safety this app needs.
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+targets:
+  ClipForge:
+    type: application
+    platform: iOS
+    sources:
+      - path: ClipForge
+        excludes:
+          - "**/*.md"
+      - path: GoogleService-Info.plist
+        optional: true
+        buildPhase: resources
+    configFiles:
+      Debug: Config.xcconfig
+      Release: Config.xcconfig
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.clipforge.ios
+        PRODUCT_NAME: ClipForge
+        TARGETED_DEVICE_FAMILY: "1"
+        SUPPORTS_MACCATALYST: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        CODE_SIGN_ENTITLEMENTS: ClipForge/ClipForge.entitlements
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: ClipForge/Info.plist
+    dependencies:
+      - package: Firebase
+        product: FirebaseAuth
+      - package: GoogleSignIn
+        product: GoogleSignIn
