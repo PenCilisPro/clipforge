@@ -53,7 +53,7 @@ Scheduling: "Schedule" creates a `scheduled_posts` doc + a delayed BullMQ job; w
 | `frontend/` | Next.js 14 (App Router) + Tailwind + shadcn/ui + Framer Motion | `npm run start` (after `npm run build`) |
 | `backend/` | Express API — job creation, render webhook, social OAuth | `npm run start` |
 | `worker/` | BullMQ consumer — FFmpeg, STT, z.ai GLM, Creatomate render, publishing | `npm run start` |
-| `ios/` | Native SwiftUI iPhone app — same API and Firebase ([setup](ios/README.md)) | `xcodegen && open ClipForge.xcodeproj` |
+| `ios/` | Native SwiftUI iPhone app — same API and Firebase ([setup](ios/README.md)) | open `ios/ClipForge.xcodeproj` in Xcode |
 | `mobile/` | Expo / React Native app (iOS + Android), superseded by `ios/` for iPhone ([setup](mobile/README.md)) | `npx expo start` |
 | `firestore.rules` / `firestore.indexes.json` | Firestore security rules + composite indexes | deploy once |
 | `backend/scripts/migrate-supabase-to-firestore.mjs` | one-shot data migration from the old Supabase project | run once |

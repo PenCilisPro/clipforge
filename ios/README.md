@@ -32,40 +32,31 @@ truth.
 
 ## Build it (Mac with Xcode 16 or newer)
 
-1. **Install XcodeGen** (generates the Xcode project from `project.yml`):
-   ```bash
-   brew install xcodegen
-   ```
+1. **Open the project:** double-click `ios/ClipForge.xcodeproj`. Xcode
+   downloads the Swift packages (Firebase, GoogleSignIn) the first time,
+   which takes a few minutes.
 2. **Firebase:** Firebase console → Project settings → Add app → **iOS**,
-   bundle ID `app.clipforge.ios`. Download `GoogleService-Info.plist` into
-   this `ios/` folder. Then Authentication → Sign-in method: enable
-   **Apple** (Google and Email are already on for the website).
-3. **Config:**
-   ```bash
-   cd ios
-   cp Config.xcconfig.example Config.xcconfig
-   ```
-   Fill in your API URL, website URL, `REVERSED_CLIENT_ID` (from
-   `GoogleService-Info.plist`) and your Apple team ID.
-4. **Generate and open:**
-   ```bash
-   xcodegen
-   open ClipForge.xcodeproj
-   ```
-   Xcode resolves the Swift packages (Firebase, GoogleSignIn) on first
-   open, which takes a few minutes.
-5. In Xcode: **Signing & Capabilities** → pick your team. The Sign in with
-   Apple capability comes from `ClipForge.entitlements`. Press Run.
+   bundle ID `app.clipforge.ios`. Download `GoogleService-Info.plist` (you
+   only need it to copy values from). Then Authentication → Sign-in method:
+   enable **Apple** (Google and Email are already on for the website).
+3. **Fill in `Config.xcconfig`** (top of the Xcode file list): your API URL,
+   website URL, and the values from `GoogleService-Info.plist` (`API_KEY`,
+   `GOOGLE_APP_ID`, `GCM_SENDER_ID`, `CLIENT_ID`, `REVERSED_CLIENT_ID`).
+   If you run before doing this, the app shows which values are missing
+   instead of crashing.
+4. **Signing:** select the ClipForge target → **Signing & Capabilities** →
+   pick your team. Press **Run** (⌘R).
 
-Re-run `xcodegen` after adding or removing Swift files. Don't edit
-`ClipForge.xcodeproj` by hand: it's generated and gitignored.
+None of the config values are secrets (the website ships the same kind to
+every browser), but if you'd rather not commit yours, run
+`git update-index --skip-worktree ios/Config.xcconfig` after editing it.
 
 ## Code map
 
 ```
 ios/
-  project.yml                 Xcode project definition (XcodeGen)
-  Config.xcconfig.example     API URL, Google URL scheme, team ID
+  ClipForge.xcodeproj         the Xcode project
+  Config.xcconfig             API URL, Firebase + Google values, team ID
   ClipForge/
     App/ClipForgeApp.swift    entry point, root view, tab bar
     Core/                     API client, Firebase session, models, upload, theme

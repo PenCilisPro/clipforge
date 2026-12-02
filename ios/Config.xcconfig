@@ -1,0 +1,23 @@
+// ClipForge app settings. Fill these in, then build.
+// Every value comes from GoogleService-Info.plist (Firebase console →
+// Project settings → your iOS app, bundle ID app.clipforge.ios) or your
+// existing website config. None of them are secrets: the website ships the
+// same kind of values to every browser.
+//
+// xcconfig treats "//" as a comment, so URLs are written https:/$()/host.
+
+// Your Express backend (the website's NEXT_PUBLIC_API_URL)
+CLIPFORGE_API_URL = https:/$()/your-backend.example.com
+// Your website, for the Terms / Privacy links
+CLIPFORGE_WEB_URL = https:/$()/your-frontend.example.com
+
+// From GoogleService-Info.plist
+FIREBASE_API_KEY = REPLACE_ME            // API_KEY
+FIREBASE_GOOGLE_APP_ID = REPLACE_ME      // GOOGLE_APP_ID, looks like 1:1234567890:ios:abc123
+FIREBASE_GCM_SENDER_ID = REPLACE_ME      // GCM_SENDER_ID
+FIREBASE_PROJECT_ID = clipforge-ai-8326b // PROJECT_ID
+GOOGLE_CLIENT_ID = REPLACE_ME            // CLIENT_ID
+GOOGLE_REVERSED_CLIENT_ID = REPLACE_ME   // REVERSED_CLIENT_ID
+
+// Your Apple Developer team ID (or pick the team in Xcode › Signing)
+DEVELOPMENT_TEAM =

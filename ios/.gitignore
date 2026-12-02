@@ -1,6 +1,3 @@
-*.xcodeproj/
-Config.xcconfig
-GoogleService-Info.plist
 build/
 DerivedData/
 *.xcuserstate

@@ -1,0 +1,479 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0384E63C0C38000BA409C126 /* EditorModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 202DB665D75813B8B8C606E6 /* EditorModel.swift */; };
+		1C2E752102904927AC14D7FD /* Media.swift in Sources */ = {isa = PBXBuildFile; fileRef = 995B95E3A47A2A7AAF3FE4E0 /* Media.swift */; };
+		22FA21C44A1CD20ED9608DA0 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8805229C85724E5170BA429 /* Models.swift */; };
+		29FC095A83886884FB2AE6AA /* EditorPanels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5B1C3374ED7802D3A6CFC21 /* EditorPanels.swift */; };
+		35F3046C43C629FE837E8BFD /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF68521772BA3FED20432C30 /* HomeView.swift */; };
+		3AA7EAC0B96EEE250B518FA7 /* SignInView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31040BDDE3BA0AE3FBE833C0 /* SignInView.swift */; };
+		4EF192D2E0BE8AA4588C5B83 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = D0D4344AB022A0DCEEAB2CF0 /* Assets.xcassets */; };
+		615558F3B3F68C8DA30D4EF5 /* CreateView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D60787147312B2402E90FBE3 /* CreateView.swift */; };
+		62B8319FCBE38A9212700951 /* AdminView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3614630BCAD8BA70DFFAE0E /* AdminView.swift */; };
+		8928AB54E84FC21507D86180 /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = AB594AB673B70968013524B5 /* FirebaseAuth */; };
+		A5779E60467F5D2A3110E559 /* API.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF941B0F1D5D6E056B96F171 /* API.swift */; };
+		CE1F89F70C736E3DF5421A39 /* ClipEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 269A150F385CF0E6EC99CABD /* ClipEditorView.swift */; };
+		D9182CB5AFC1F50A13DED5DC /* Session.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61C9D9318FD7F996BD467462 /* Session.swift */; };
+		E5F30A9A4DA5BFB0F471C391 /* ClipForgeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C4CC15973F33375C636DC6B /* ClipForgeApp.swift */; };
+		E7A29AFA1044BDBC77732926 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 365F22771EFD5770407D918E /* Theme.swift */; };
+		E9BC05E4107FA3F3CAD8DC86 /* ClipPlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0B84D193C7E894EE291A37D /* ClipPlayerView.swift */; };
+		F86606991C0CE2478D94A706 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = FE39B654BC4C4D3BD4E208D4 /* GoogleSignIn */; };
+		FACC5CBB851085B7ED27B654 /* AccountView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D723EFD35CD53CB6DC8EF06 /* AccountView.swift */; };
+		FAF436755186B51892CFAA9F /* EditorPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5368975A24F0C8E8391382AA /* EditorPreview.swift */; };
+		FF9380D2180D04CAE757B943 /* ProjectDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8257C0F1C759FB953C9153CD /* ProjectDetailView.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		202DB665D75813B8B8C606E6 /* EditorModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorModel.swift; sourceTree = "<group>"; };
+		26858F66DF8624867574B286 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		269A150F385CF0E6EC99CABD /* ClipEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipEditorView.swift; sourceTree = "<group>"; };
+		2CA832C8DD1BCFB74AADD48E /* Config.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config.xcconfig; sourceTree = "<group>"; };
+		31040BDDE3BA0AE3FBE833C0 /* SignInView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignInView.swift; sourceTree = "<group>"; };
+		365F22771EFD5770407D918E /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		470AD526B3A4B8CA0ADFC09B /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
+		5368975A24F0C8E8391382AA /* EditorPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorPreview.swift; sourceTree = "<group>"; };
+		61C9D9318FD7F996BD467462 /* Session.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Session.swift; sourceTree = "<group>"; };
+		6D723EFD35CD53CB6DC8EF06 /* AccountView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountView.swift; sourceTree = "<group>"; };
+		8257C0F1C759FB953C9153CD /* ProjectDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectDetailView.swift; sourceTree = "<group>"; };
+		995B95E3A47A2A7AAF3FE4E0 /* Media.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Media.swift; sourceTree = "<group>"; };
+		9C4CC15973F33375C636DC6B /* ClipForgeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipForgeApp.swift; sourceTree = "<group>"; };
+		A0B84D193C7E894EE291A37D /* ClipPlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipPlayerView.swift; sourceTree = "<group>"; };
+		A5B1C3374ED7802D3A6CFC21 /* EditorPanels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorPanels.swift; sourceTree = "<group>"; };
+		A8805229C85724E5170BA429 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		CF941B0F1D5D6E056B96F171 /* API.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = API.swift; sourceTree = "<group>"; };
+		D0D4344AB022A0DCEEAB2CF0 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		D60787147312B2402E90FBE3 /* CreateView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreateView.swift; sourceTree = "<group>"; };
+		E2B317E86CCE95EA58C96297 /* ClipForge.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ClipForge.entitlements; sourceTree = "<group>"; };
+		EF68521772BA3FED20432C30 /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
+		F3614630BCAD8BA70DFFAE0E /* AdminView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdminView.swift; sourceTree = "<group>"; };
+		F5BF48AA40CAD7891EB709FC /* ClipForge.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ClipForge.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		C18F88D444D8FE65E18D39E9 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				8928AB54E84FC21507D86180 /* FirebaseAuth in Frameworks */,
+				F86606991C0CE2478D94A706 /* GoogleSignIn in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		161E2F16A4F94E0399789334 /* Project */ = {
+			isa = PBXGroup;
+			children = (
+				8257C0F1C759FB953C9153CD /* ProjectDetailView.swift */,
+			);
+			path = Project;
+			sourceTree = "<group>";
+		};
+		267AEBE1BACFD8AB573455B5 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				9C4CC15973F33375C636DC6B /* ClipForgeApp.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		2AC8BA37DAC32D5437812408 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				F5BF48AA40CAD7891EB709FC /* ClipForge.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		378C0C483727B00840AFAD85 /* Editor */ = {
+			isa = PBXGroup;
+			children = (
+				269A150F385CF0E6EC99CABD /* ClipEditorView.swift */,
+				202DB665D75813B8B8C606E6 /* EditorModel.swift */,
+				A5B1C3374ED7802D3A6CFC21 /* EditorPanels.swift */,
+				5368975A24F0C8E8391382AA /* EditorPreview.swift */,
+			);
+			path = Editor;
+			sourceTree = "<group>";
+		};
+		4D15ACB2B7A892455704AC6C /* ClipForge */ = {
+			isa = PBXGroup;
+			children = (
+				267AEBE1BACFD8AB573455B5 /* App */,
+				D0D4344AB022A0DCEEAB2CF0 /* Assets.xcassets */,
+				E2B317E86CCE95EA58C96297 /* ClipForge.entitlements */,
+				647E7164A06FF71518326D10 /* Core */,
+				F425C204D2AAB06B51B2761D /* Features */,
+				26858F66DF8624867574B286 /* Info.plist */,
+			);
+			path = ClipForge;
+			sourceTree = "<group>";
+		};
+		4EAE695AD1F489F78EA3E1C6 = {
+			isa = PBXGroup;
+			children = (
+				2CA832C8DD1BCFB74AADD48E /* Config.xcconfig */,
+				470AD526B3A4B8CA0ADFC09B /* README.md */,
+				4D15ACB2B7A892455704AC6C /* ClipForge */,
+				2AC8BA37DAC32D5437812408 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		508D1342B3C7E62076178EA1 /* Create */ = {
+			isa = PBXGroup;
+			children = (
+				D60787147312B2402E90FBE3 /* CreateView.swift */,
+			);
+			path = Create;
+			sourceTree = "<group>";
+		};
+		59CBCE235AC3989F25B896CC /* Account */ = {
+			isa = PBXGroup;
+			children = (
+				6D723EFD35CD53CB6DC8EF06 /* AccountView.swift */,
+			);
+			path = Account;
+			sourceTree = "<group>";
+		};
+		5DB1A81F04B7A50C08C7268A /* Player */ = {
+			isa = PBXGroup;
+			children = (
+				A0B84D193C7E894EE291A37D /* ClipPlayerView.swift */,
+			);
+			path = Player;
+			sourceTree = "<group>";
+		};
+		647E7164A06FF71518326D10 /* Core */ = {
+			isa = PBXGroup;
+			children = (
+				CF941B0F1D5D6E056B96F171 /* API.swift */,
+				995B95E3A47A2A7AAF3FE4E0 /* Media.swift */,
+				A8805229C85724E5170BA429 /* Models.swift */,
+				61C9D9318FD7F996BD467462 /* Session.swift */,
+				365F22771EFD5770407D918E /* Theme.swift */,
+			);
+			path = Core;
+			sourceTree = "<group>";
+		};
+		A6BCD8F696F2BD872CE7957F /* Auth */ = {
+			isa = PBXGroup;
+			children = (
+				31040BDDE3BA0AE3FBE833C0 /* SignInView.swift */,
+			);
+			path = Auth;
+			sourceTree = "<group>";
+		};
+		AFFC62DC6B1D675B5EECBC84 /* Admin */ = {
+			isa = PBXGroup;
+			children = (
+				F3614630BCAD8BA70DFFAE0E /* AdminView.swift */,
+			);
+			path = Admin;
+			sourceTree = "<group>";
+		};
+		B7B8D2F01F84EDA416FA1367 /* Home */ = {
+			isa = PBXGroup;
+			children = (
+				EF68521772BA3FED20432C30 /* HomeView.swift */,
+			);
+			path = Home;
+			sourceTree = "<group>";
+		};
+		F425C204D2AAB06B51B2761D /* Features */ = {
+			isa = PBXGroup;
+			children = (
+				59CBCE235AC3989F25B896CC /* Account */,
+				AFFC62DC6B1D675B5EECBC84 /* Admin */,
+				A6BCD8F696F2BD872CE7957F /* Auth */,
+				508D1342B3C7E62076178EA1 /* Create */,
+				378C0C483727B00840AFAD85 /* Editor */,
+				B7B8D2F01F84EDA416FA1367 /* Home */,
+				5DB1A81F04B7A50C08C7268A /* Player */,
+				161E2F16A4F94E0399789334 /* Project */,
+			);
+			path = Features;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		42AEFBAE01D2DFD981F7DA7D /* ClipForge */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E589D98E9C10B6E6EF092B1C /* Build configuration list for PBXNativeTarget "ClipForge" */;
+			buildPhases = (
+				C4D5163706E5908DC9E032F3 /* Sources */,
+				C18F88D444D8FE65E18D39E9 /* Frameworks */,
+				4FDAD6DB49035FA75C21467D /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ClipForge;
+			packageProductDependencies = (
+				AB594AB673B70968013524B5 /* FirebaseAuth */,
+				FE39B654BC4C4D3BD4E208D4 /* GoogleSignIn */,
+			);
+			productName = ClipForge;
+			productReference = F5BF48AA40CAD7891EB709FC /* ClipForge.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		46F86FAA6BBF9AC94A7E4595 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					42AEFBAE01D2DFD981F7DA7D = {
+						CreatedOnToolsVersion = 16.0;
+					};
+				};
+			};
+			buildConfigurationList = F1BD16AC042ADC70C47A3592 /* Build configuration list for PBXProject "ClipForge" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 4EAE695AD1F489F78EA3E1C6 /*  */;
+			packageReferences = (
+				92B23B9A75C1FD12368B3EBC /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
+				83927BFD256A6677B80A4098 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */,
+			);
+			productRefGroup = 2AC8BA37DAC32D5437812408 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				42AEFBAE01D2DFD981F7DA7D /* ClipForge */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		4FDAD6DB49035FA75C21467D /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				4EF192D2E0BE8AA4588C5B83 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		C4D5163706E5908DC9E032F3 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E5F30A9A4DA5BFB0F471C391 /* ClipForgeApp.swift in Sources */,
+				A5779E60467F5D2A3110E559 /* API.swift in Sources */,
+				1C2E752102904927AC14D7FD /* Media.swift in Sources */,
+				22FA21C44A1CD20ED9608DA0 /* Models.swift in Sources */,
+				D9182CB5AFC1F50A13DED5DC /* Session.swift in Sources */,
+				E7A29AFA1044BDBC77732926 /* Theme.swift in Sources */,
+				FACC5CBB851085B7ED27B654 /* AccountView.swift in Sources */,
+				62B8319FCBE38A9212700951 /* AdminView.swift in Sources */,
+				3AA7EAC0B96EEE250B518FA7 /* SignInView.swift in Sources */,
+				615558F3B3F68C8DA30D4EF5 /* CreateView.swift in Sources */,
+				CE1F89F70C736E3DF5421A39 /* ClipEditorView.swift in Sources */,
+				0384E63C0C38000BA409C126 /* EditorModel.swift in Sources */,
+				29FC095A83886884FB2AE6AA /* EditorPanels.swift in Sources */,
+				FAF436755186B51892CFAA9F /* EditorPreview.swift in Sources */,
+				35F3046C43C629FE837E8BFD /* HomeView.swift in Sources */,
+				E9BC05E4107FA3F3CAD8DC86 /* ClipPlayerView.swift in Sources */,
+				FF9380D2180D04CAE757B943 /* ProjectDetailView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		03DD51312A9DE8E4A570DD7D /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 2CA832C8DD1BCFB74AADD48E /* Config.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = ClipForge/ClipForge.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = ClipForge/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.clipforge.ios;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		B373EA90B6F23CCAEDAF6FEE /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 2CA832C8DD1BCFB74AADD48E /* Config.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = ClipForge/ClipForge.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = ClipForge/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.clipforge.ios;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		CD133EDCC76AC9754B53493F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				COPY_PHASE_STRIP = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_FAST_MATH = YES;
+				SDKROOT = iphoneos;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		F5436A48943AF275A949A835 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				COPY_PHASE_STRIP = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_FAST_MATH = YES;
+				SDKROOT = iphoneos;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		E589D98E9C10B6E6EF092B1C /* Build configuration list for PBXNativeTarget "ClipForge" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B373EA90B6F23CCAEDAF6FEE /* Debug */,
+				03DD51312A9DE8E4A570DD7D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		F1BD16AC042ADC70C47A3592 /* Build configuration list for PBXProject "ClipForge" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				CD133EDCC76AC9754B53493F /* Debug */,
+				F5436A48943AF275A949A835 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		83927BFD256A6677B80A4098 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/google/GoogleSignIn-iOS";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 8.0.0;
+			};
+		};
+		92B23B9A75C1FD12368B3EBC /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/firebase/firebase-ios-sdk";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 12.0.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		AB594AB673B70968013524B5 /* FirebaseAuth */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 92B23B9A75C1FD12368B3EBC /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseAuth;
+		};
+		FE39B654BC4C4D3BD4E208D4 /* GoogleSignIn */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 83927BFD256A6677B80A4098 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */;
+			productName = GoogleSignIn;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 46F86FAA6BBF9AC94A7E4595 /* Project object */;
+}

@@ -147,7 +147,7 @@ enum SignInError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .missingToken(let provider): return "\(provider) didn't return a sign-in token. Try again."
-        case .notConfigured: return "Google sign-in isn't configured. Add GoogleService-Info.plist to the project."
+        case .notConfigured: return "Google sign-in isn't configured. Set GOOGLE_CLIENT_ID in Config.xcconfig."
         }
     }
 }
