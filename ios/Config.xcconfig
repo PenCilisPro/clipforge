@@ -12,12 +12,12 @@ CLIPFORGE_API_URL = https:/$()/site--backend--g86pfvxlf568.code.run
 CLIPFORGE_WEB_URL = https:/$()/clipforge-frontend-zeta.vercel.app
 
 // From GoogleService-Info.plist
-FIREBASE_API_KEY = AIzaSyAf64UIJk2TddlfUA7Piwaf4xgaBdl9c94  // same key the website uses
-FIREBASE_GOOGLE_APP_ID = REPLACE_ME      // GOOGLE_APP_ID, looks like 1:1234567890:ios:abc123
+FIREBASE_API_KEY = AIzaSyDvfGL7LZqLXia4CRL5dY4YbxCc50I0f3M  // API_KEY (iOS key)
+FIREBASE_GOOGLE_APP_ID = 1:993932730975:ios:f390f98f89181dd0a631ea  // GOOGLE_APP_ID
 FIREBASE_GCM_SENDER_ID = 993932730975    // GCM_SENDER_ID
 FIREBASE_PROJECT_ID = clipforge-ai-8326b // PROJECT_ID
-GOOGLE_CLIENT_ID = REPLACE_ME            // CLIENT_ID
-GOOGLE_REVERSED_CLIENT_ID = REPLACE_ME   // REVERSED_CLIENT_ID
+GOOGLE_CLIENT_ID = 993932730975-bj7n0v13v7e44cnrqg0a87so98fpvc4u.apps.googleusercontent.com  // CLIENT_ID
+GOOGLE_REVERSED_CLIENT_ID = com.googleusercontent.apps.993932730975-bj7n0v13v7e44cnrqg0a87so98fpvc4u  // REVERSED_CLIENT_ID
 
 // Your Apple Developer team ID (or pick the team in Xcode › Signing)
 DEVELOPMENT_TEAM =
