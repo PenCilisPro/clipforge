@@ -12,15 +12,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { createClient } from "@/lib/supabase/client";
-import { isNativeApp } from "@/lib/native";
-
-function AppleIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden fill="currentColor">
-      <path d="M16.37 12.6c-.02-2.3 1.88-3.4 1.96-3.46-1.07-1.56-2.73-1.78-3.32-1.8-1.41-.14-2.76.83-3.47.83-.72 0-1.82-.81-3-.79-1.54.02-2.96.9-3.75 2.27-1.6 2.78-.41 6.88 1.15 9.13.76 1.1 1.67 2.33 2.86 2.29 1.15-.05 1.58-.74 2.97-.74 1.38 0 1.77.74 2.98.72 1.23-.02 2.01-1.12 2.76-2.22.87-1.28 1.23-2.51 1.25-2.58-.03-.01-2.39-.92-2.41-3.65ZM14.1 5.86c.63-.77 1.06-1.83.94-2.89-.91.04-2.01.61-2.66 1.37-.58.67-1.1 1.76-.96 2.8 1.01.08 2.05-.52 2.68-1.28Z" />
-    </svg>
-  );
-}
 
 function GoogleIcon() {
   return (
@@ -59,9 +50,6 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [oauthLoading, setOauthLoading] = useState(false);
-  // Set after mount so server and first client render match.
-  const [inApp, setInApp] = useState(false);
-  useEffect(() => setInApp(isNativeApp()), []);
 
   const isSignup = mode === "signup";
   const [agreed, setAgreed] = useState(false);
@@ -118,18 +106,20 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
     }
   }
 
-  async function handleOAuth(provider: "google" | "apple") {
+  async function handleGoogle() {
     setOauthLoading(true);
     try {
       const supabase = createClient();
-      const { error } = await supabase.auth.signInWithOAuth({ provider });
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+      });
       if (error) throw error;
       // signInWithPopup resolves once Firebase has signed the user in;
       // nothing else watches auth state on this page, so navigate now (see
       // handleSubmit for why there's no router.refresh() here).
       router.push("/dashboard/new");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Sign-in failed");
+      toast.error(error instanceof Error ? error.message : "Google sign-in failed");
       setOauthLoading(false);
     }
   }
@@ -227,25 +217,11 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
             <span className="h-px flex-1 bg-border" />
           </div>
 
-          {inApp && (
-            // App Store guideline 4.8: offering Google sign-in in the iOS
-            // app requires offering Sign in with Apple alongside it.
-            <Button
-              size="lg"
-              className="mb-3 w-full bg-black text-white hover:bg-black/90 dark:bg-white dark:text-black dark:hover:bg-white/90"
-              onClick={() => handleOAuth("apple")}
-              disabled={oauthLoading}
-            >
-              {oauthLoading ? <Loader2 className="animate-spin" /> : <AppleIcon />}
-              Continue with Apple
-            </Button>
-          )}
-
           <Button
             variant="outline"
             size="lg"
             className="w-full"
-            onClick={() => handleOAuth("google")}
+            onClick={handleGoogle}
             disabled={oauthLoading}
           >
             {oauthLoading ? <Loader2 className="animate-spin" /> : <GoogleIcon />}

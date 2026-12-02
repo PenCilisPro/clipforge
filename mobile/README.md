@@ -1,62 +1,92 @@
-# ClipForge iOS app
+# ClipForge mobile app
 
-A native iOS shell (Capacitor 8) around the hosted ClipForge web app. The app
-loads the deployed Next.js frontend from `CLIPFORGE_APP_URL`; native code adds
-Google and Apple sign-in, the app icon and the splash screen. Every web deploy
-ships to the app straight away, with no App Store update needed. Only native changes
-(this folder) need a new build.
+A native iOS (and Android) app built with Expo SDK 58, React Native and
+Expo Router. It isn't a website in a frame: every screen is a native
+component, and it talks to the same Express API and Firebase project as the
+website.
 
-## What it does natively
+## What's in it
 
-| Concern | How |
+| Screen | What it does |
 |---|---|
-| Google sign-in | Google blocks OAuth in embedded web views, so `signInWithPopup` can't work. `@capacitor-firebase/authentication` runs the native Google sheet, then the page signs the web Firebase SDK in with that ID token (`frontend/lib/native.ts`). |
-| Sign in with Apple | Required by App Review 4.8 once Google sign-in is offered. Shown only inside the app. |
-| Safe areas | `contentInset: "always"` keeps the site clear of the notch and home indicator. |
-| Uploads | `<input type="file">` opens the iOS photo picker; the usage strings are in `Info.plist`. |
+| **Sign in** | Native Sign in with Apple, Google (the system sign-in sheet), email/password with password reset. |
+| **Home** | Feed of your projects with covers, live status ("Transcribing", "Rendering clips"), native search, pull to refresh. Polls automatically while anything is processing. |
+| **Create** | Paste a link or pick a video from Photos, then choose clip length, moments to look for, and clips vs. transcript-only. Uploads stream straight from disk to R2 with a progress bar and cancel. |
+| **Project** | Pipeline progress, then a grid of clips sorted by virality score. Share the transcript, or delete the project. |
+| **Player** | Full-screen vertical swipe between clips (Shorts/TikTok style). Save to Photos, share to any app (TikTok, Instagram, Messages…), copy the caption with hashtags. |
+| **Account** | Plan, credits, Terms/Privacy, sign out, delete account. |
 
-## One-time setup (on a Mac)
+It uses the real iOS tab bar, large-title headers that collapse on scroll, SF
+Symbols, haptics and the system share sheet.
 
-Requirements: Xcode 16.3+ (the Swift package manifest uses tools 6.1), Node 22+,
-and an Apple Developer account.
+Not in the app yet (still website-only): the clip editor (captions, timeline,
+b-roll, music), scheduling and social connections, analytics, the AI
+assistant, billing, and admin.
 
-1. **Firebase console → Project settings → Add app → iOS**, bundle ID
-   `app.clipforge.ios`. Download `GoogleService-Info.plist`.
-2. **Firebase console → Authentication → Sign-in method**: enable **Google**
-   (already on for the web) and **Apple**.
-3. **Apple Developer → Identifiers → `app.clipforge.ios`**: enable the
-   *Sign In with Apple* capability.
-4. Install and configure:
+## Run it
+
+You need Node 22+ and the Firebase/Google values in `.env` (step 1). You do
+**not** need a Mac: EAS builds iOS in the cloud.
+
+1. **Config.** `cp .env.example .env` and fill it in. These are public client
+   values (the same ones the website ships as `NEXT_PUBLIC_*`):
+   - Firebase web config: Firebase console → Project settings → Your apps → Web app.
+   - `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`: Firebase console → add an **iOS app**
+     with bundle ID `app.clipforge.ios`. That creates an iOS OAuth client
+     (Google Cloud console → APIs & Services → Credentials).
+   - `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`: the "Web client (auto created by
+     Google Service)" on the same page.
+2. **Firebase console → Authentication → Sign-in method:** enable **Apple**
+   (Google and Email are already on for the website).
+3. **Apple Developer → Identifiers → `app.clipforge.ios`:** enable *Sign In
+   with Apple*. EAS can create the identifier for you on the first build.
+4. Install and build a development app for your phone:
    ```bash
    cd mobile
    npm install
-   node scripts/configure-ios.mjs ~/Downloads/GoogleService-Info.plist
-   CLIPFORGE_APP_URL=https://<your-production-frontend> npx cap sync ios
-   npx cap open ios
+   npx eas-cli@latest login
+   npx eas-cli@latest build --profile development --platform ios
    ```
-5. In Xcode, open **App target → Signing & Capabilities**, pick your team, and run on a device.
+   Install it from the QR code EAS shows, then run `npx expo start` and open
+   the project from the dev app. JavaScript edits reload instantly.
 
-Run `npx cap sync ios` with the same `CLIPFORGE_APP_URL` again whenever you
-change `capacitor.config.ts` or update plugins.
+   On a Mac with Xcode you can instead run `npx expo run:ios`.
 
-## Known gaps before App Store submission
+Expo Go won't work: Apple sign-in, the photo picker and saving to Photos
+need a development build.
 
-- **Guideline 4.2 (minimum functionality).** Reviewers reject apps that are
-  just a website in a frame. Native sign-in alone may not be enough. Expect to
-  need at least one of: push notifications when a clip finishes rendering,
-  saving clips to the Photos library, or the native share sheet for finished clips.
-- **Guideline 3.1.1 (in-app purchase).** Billing is currently a mailto link,
-  which is fine. As soon as the app sells credits or a subscription, digital
-  purchases inside the app must use Apple IAP, or the app must hide the
-  purchase flow entirely.
-- **Downloads don't work in the app.** Capacitor's iOS web view ignores
-  `<a download>` / blob URLs, so the transcript export on the project page
-  does nothing on iOS today, and so does any clip download. Fix: in the
-  app, route these through `@capacitor/share` / `@capacitor/filesystem`.
-  That fix also helps with 4.2 above.
-- **Account deletion (5.1.1(v)).** Already in the web app's settings. Keep it
-  reachable in the iOS app.
-- **iPhone only.** `TARGETED_DEVICE_FAMILY = 1` and portrait only. iPad needs
-  its own screenshots and layout review.
-- **Offline.** With no connection the app shows `www/index.html`, a static
-  "can't reach ClipForge" page.
+## Ship it
+
+```bash
+npx eas-cli@latest build --profile production --platform ios
+npx eas-cli@latest submit --platform ios      # uploads to App Store Connect / TestFlight
+npx eas-cli@latest update                     # push JS-only fixes without a new review
+```
+
+## Code map
+
+```
+src/app/                 routes (Expo Router)
+  _layout.tsx            root stack + auth gate
+  sign-in.tsx
+  (tabs)/                native tab bar: home, create, account
+  project/[id].tsx
+  player/[projectId].tsx full-screen vertical clip player
+src/lib/                 api client, auth, upload, playback cache, theme
+src/components/          ProjectCard, ClipTile, shared UI
+```
+
+`ios/` and `android/` are generated by `expo prebuild` and gitignored.
+Configure native settings in `app.config.ts`, never in those folders.
+
+## Before App Store submission
+
+- **Payments (3.1.1).** The app shows the plan and credits but never links
+  to buying anything. Keep it that way, or sell credits through Apple
+  in-app purchase.
+- **Screenshots and a privacy label** are needed in App Store Connect. The
+  app collects email (account), user content (videos) and identifiers
+  (Firebase UID).
+- **Review account.** Give App Review a working email/password account with
+  credits and at least one finished project, or they'll reject it as
+  "can't test".
