@@ -389,6 +389,12 @@ enum Format {
             : String(format: "%d:%02d", m, sec)
     }
 
+    /// "1:02.3"
+    static func tenths(_ seconds: Double) -> String {
+        let tenth: Int = Int((seconds * 10).rounded(.down)) % 10
+        return duration(seconds.rounded(.down)) + "." + String(tenth)
+    }
+
     static func ago(_ date: Date?) -> String {
         guard let date else { return "" }
         let f = RelativeDateTimeFormatter()

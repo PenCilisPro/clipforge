@@ -234,10 +234,12 @@ struct PipelineView: View {
             ForEach(steps, id: \.type) { step in
                 let s = state(step.type)
                 HStack(spacing: 12) {
+                    let ring: Color = s == "active" ? Color.brand : Color.secondary.opacity(0.4)
+                    let fill: Color = s == "done" ? Color.success : Color.clear
                     ZStack {
                         Circle()
-                            .strokeBorder(s == "active" ? Color.brand : Color.secondary.opacity(0.4), lineWidth: 1.5)
-                            .background(Circle().fill(s == "done" ? Color.success : .clear))
+                            .strokeBorder(ring, lineWidth: 1.5)
+                            .background(Circle().fill(fill))
                         if s == "done" {
                             Image(systemName: "checkmark").font(.caption2.bold())
                         } else if s == "active" {

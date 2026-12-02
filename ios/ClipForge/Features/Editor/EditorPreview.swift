@@ -109,15 +109,28 @@ struct EditorCanvas: View {
         }
     }
 
+    // Values are computed up front with explicit CGFloat/Color types: long
+    // modifier chains that mix Double, CGFloat and inline ternaries make
+    // Swift's type checker give up ("unable to type-check ... in reasonable time").
+
     private func video(size: CGSize) -> some View {
-        PlayerLayerView(player: editor.player, gravity: clip.videoFit == "contain" ? .resizeAspect : .resizeAspectFill)
-            .scaleEffect(clip.videoScale / 100)
-            .scaleEffect(x: clip.videoFlip == "h" ? -1 : 1, y: clip.videoFlip == "v" ? -1 : 1)
+        let gravity: AVLayerVideoGravity = clip.videoFit == "contain" ? .resizeAspect : .resizeAspectFill
+        let scale = CGFloat(clip.videoScale / 100)
+        let flipX: CGFloat = clip.videoFlip == "h" ? -1 : 1
+        let flipY: CGFloat = clip.videoFlip == "v" ? -1 : 1
+        let dx: CGFloat = size.width * CGFloat(clip.videoX / 100)
+        let dy: CGFloat = size.height * CGFloat(clip.videoY / 100)
+        let brightness: Double = clip.videoBrightness / 200
+        let contrast: Double = 1 + clip.videoContrast / 100
+        let saturation: Double = 1 + clip.videoSaturation / 100
+        return PlayerLayerView(player: editor.player, gravity: gravity)
+            .scaleEffect(scale)
+            .scaleEffect(x: flipX, y: flipY)
             .rotationEffect(.degrees(clip.videoRotate))
-            .offset(x: size.width * clip.videoX / 100, y: size.height * clip.videoY / 100)
-            .brightness(clip.videoBrightness / 200)
-            .contrast(1 + clip.videoContrast / 100)
-            .saturation(1 + clip.videoSaturation / 100)
+            .offset(x: dx, y: dy)
+            .brightness(brightness)
+            .contrast(contrast)
+            .saturation(saturation)
     }
 
     // MARK: Captions
@@ -129,19 +142,11 @@ struct EditorCanvas: View {
 
     @ViewBuilder private func captionLayer(size: CGSize) -> some View {
         if let cue = activeCue {
-            let fontSize = (clip.captionSize > 0 ? clip.captionSize : 60) * size.width / 1080
-            Text(captionText(cue.text))
-                .font(.system(size: max(10, fontSize), weight: .black))
-                .kerning(fontSize * clip.captionLetterSpacing / 100)
-                .foregroundStyle(Color(hex: clip.captionColor))
-                .multilineTextAlignment(.center)
-                .shadow(color: clip.captionStroke ? Color(hex: clip.captionStrokeColor) : .clear,
-                        radius: clip.captionStroke ? clip.captionStrokeSize * 0.5 : 0)
-                .shadow(color: clip.captionShadow ? Color(hex: clip.captionShadowColor).opacity(0.8) : .clear,
-                        radius: clip.captionShadow ? clip.captionShadowSize : 0, y: clip.captionShadow ? 2 : 0)
-                .frame(width: size.width * clip.captionWidth / 100)
-                .position(captionPoint(size: size))
-                .allowsHitTesting(false)
+            CaptionText(
+                text: captionText(cue.text),
+                style: CaptionLook(clip: clip, canvasWidth: size.width),
+                point: captionPoint(size: size)
+            )
         }
     }
 
@@ -158,9 +163,9 @@ struct EditorCanvas: View {
 
     private func captionPoint(size: CGSize) -> CGPoint {
         if let x = clip.captionX, let y = clip.captionY {
-            return CGPoint(x: size.width * x / 100, y: size.height * y / 100)
+            return CGPoint(x: size.width * CGFloat(x / 100), y: size.height * CGFloat(y / 100))
         }
-        let y: Double
+        let y: CGFloat
         switch clip.captionPosition {
         case "top": y = 0.2
         case "middle": y = 0.5
@@ -178,14 +183,77 @@ struct EditorCanvas: View {
     }
 
     private func overlayText(_ overlay: TextOverlay, size: CGSize) -> some View {
-        Text(overlay.text)
-            .font(.system(size: max(8, overlay.size * size.width / 1080), weight: overlay.bold ? .heavy : .regular))
+        let fontSize: CGFloat = max(8, CGFloat(overlay.size) * size.width / 1080)
+        let weight: Font.Weight = overlay.bold ? .heavy : .regular
+        let padding: CGFloat = overlay.bg ? 8 : 0
+        let boxColor: Color = overlay.bg ? Color.black.opacity(0.6) : Color.clear
+        let width: CGFloat = size.width * CGFloat(overlay.width / 100)
+        let point = CGPoint(x: size.width * CGFloat(overlay.x / 100), y: size.height * CGFloat(overlay.y / 100))
+        return Text(overlay.text)
+            .font(.system(size: fontSize, weight: weight))
             .foregroundStyle(Color(hex: overlay.color))
             .multilineTextAlignment(.center)
-            .padding(.horizontal, overlay.bg ? 8 : 0)
-            .background(overlay.bg ? Color.black.opacity(0.6) : .clear, in: RoundedRectangle(cornerRadius: 6))
-            .frame(width: size.width * overlay.width / 100)
-            .position(x: size.width * overlay.x / 100, y: size.height * overlay.y / 100)
+            .padding(.horizontal, padding)
+            .background(boxColor, in: RoundedRectangle(cornerRadius: 6))
+            .frame(width: width)
+            .position(point)
+            .allowsHitTesting(false)
+    }
+}
+
+/// Caption appearance, resolved to concrete values once.
+private struct CaptionLook {
+    let fontSize: CGFloat
+    let kerning: CGFloat
+    let color: Color
+    let strokeColor: Color
+    let strokeRadius: CGFloat
+    let shadowColor: Color
+    let shadowRadius: CGFloat
+    let shadowY: CGFloat
+    let width: CGFloat
+
+    init(clip: Clip, canvasWidth: CGFloat) {
+        let base: CGFloat = clip.captionSize > 0 ? CGFloat(clip.captionSize) : 60
+        let size: CGFloat = base * canvasWidth / 1080
+        fontSize = max(10, size)
+        kerning = size * CGFloat(clip.captionLetterSpacing / 100)
+        color = Color(hex: clip.captionColor)
+        if clip.captionStroke {
+            strokeColor = Color(hex: clip.captionStrokeColor)
+            strokeRadius = CGFloat(clip.captionStrokeSize) * 0.5
+        } else {
+            strokeColor = .clear
+            strokeRadius = 0
+        }
+        if clip.captionShadow {
+            shadowColor = Color(hex: clip.captionShadowColor).opacity(0.8)
+            shadowRadius = CGFloat(clip.captionShadowSize)
+            shadowY = 2
+        } else {
+            shadowColor = .clear
+            shadowRadius = 0
+            shadowY = 0
+        }
+        width = canvasWidth * CGFloat(clip.captionWidth / 100)
+    }
+}
+
+private struct CaptionText: View {
+    let text: String
+    let style: CaptionLook
+    let point: CGPoint
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: style.fontSize, weight: .black))
+            .kerning(style.kerning)
+            .foregroundStyle(style.color)
+            .multilineTextAlignment(.center)
+            .shadow(color: style.strokeColor, radius: style.strokeRadius)
+            .shadow(color: style.shadowColor, radius: style.shadowRadius, x: 0, y: style.shadowY)
+            .frame(width: style.width)
+            .position(point)
             .allowsHitTesting(false)
     }
 }

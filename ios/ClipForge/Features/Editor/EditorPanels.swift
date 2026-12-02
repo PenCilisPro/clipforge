@@ -60,9 +60,9 @@ struct TrimPanel: View {
         PanelSection(title: "Length \(Format.duration(draft.duration))") {
             if canTrim {
                 SliderRow(label: "Start", value: $draft.startTime, range: 0...max(0.1, draft.endTime - 3), step: 0.1,
-                          format: { Format.duration($0) + String(format: ".%d", Int(($0 * 10).truncatingRemainder(dividingBy: 10))) })
+                          format: Format.tenths)
                 SliderRow(label: "End", value: $draft.endTime, range: min(draft.startTime + 3, maxTime)...maxTime, step: 0.1,
-                          format: { Format.duration($0) + String(format: ".%d", Int(($0 * 10).truncatingRemainder(dividingBy: 10))) })
+                          format: Format.tenths)
                 HStack {
                     Button("Start at playhead") {
                         if editor.time < draft.endTime - 3 { draft.startTime = editor.time }
