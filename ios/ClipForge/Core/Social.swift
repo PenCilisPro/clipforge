@@ -153,7 +153,7 @@ struct PlanRow: Decodable, Identifiable {
     }
 }
 
-struct UpgradeRequest: Decodable, Identifiable {
+struct MyUpgradeRequest: Decodable, Identifiable {
     let id: String
     let status: String
     let adminNote: String?

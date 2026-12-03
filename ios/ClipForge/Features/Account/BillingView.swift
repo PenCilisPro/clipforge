@@ -169,7 +169,7 @@ struct UpgradeRequestView: View {
     @State private var otherInfo = ""
     @State private var pickerItem: PhotosPickerItem?
     @State private var attachment: UIImage?
-    @State private var history: [UpgradeRequest] = []
+    @State private var history: [MyUpgradeRequest] = []
     @State private var submitting = false
     @State private var alert: AlertMessage?
     @State private var submitted = false
@@ -195,7 +195,7 @@ struct UpgradeRequestView: View {
         ("+593", "Ecuador"), ("+595", "Paraguay"), ("+598", "Uruguay"), ("+507", "Panama"),
     ]
 
-    private var pending: UpgradeRequest? { history.first { $0.status == "pending" } }
+    private var pending: MyUpgradeRequest? { history.first { $0.status == "pending" } }
     private var approved: Bool { history.contains { $0.status == "approved" } }
 
     private var canSubmit: Bool {
@@ -342,7 +342,7 @@ struct UpgradeRequestView: View {
     // MARK: Data
 
     private func loadHistory() async {
-        struct Response: Decodable { let requests: [UpgradeRequest] }
+        struct Response: Decodable { let requests: [MyUpgradeRequest] }
         if let response: Response = try? await API.shared.get("/api/upgrade-requests") {
             history = response.requests
         }
