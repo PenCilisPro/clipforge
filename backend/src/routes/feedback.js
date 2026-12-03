@@ -26,6 +26,23 @@ const feedbackSchema = z.object({
     .transform((v) => v || null),
 });
 
+/** The caller's own recent feedback with admin replies (the mobile app; the
+ *  web reads it through RLS). */
+router.get("/api/feedback", requireAuth, async (req, res, next) => {
+  try {
+    const { data, error } = await supabaseAdmin
+      .from("feedback")
+      .select("id, message, category, rating, admin_reply, admin_replied_at, created_at")
+      .eq("user_id", req.user.id)
+      .order("created_at", { ascending: false })
+      .limit(20);
+    if (error) throw error;
+    res.json({ feedback: data ?? [] });
+  } catch (err) {
+    next(err);
+  }
+});
+
 /** Submit feedback (any signed-in user). Surfaced on the admin page. */
 router.post("/api/feedback", requireAuth, async (req, res, next) => {
   try {

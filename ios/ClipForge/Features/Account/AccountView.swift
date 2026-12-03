@@ -6,6 +6,7 @@ struct AccountView: View {
     @State private var deleting = false
     @State private var alert: AlertMessage?
     @State private var feedbackOpen = false
+    @State private var adminOpen = false
 
     private var name: String {
         session.profile?.displayName?.nilIfBlank
@@ -34,13 +35,37 @@ struct AccountView: View {
                 }
 
                 Section {
-                    LabeledContent("Plan", value: session.profile?.planLabel ?? "–")
-                    LabeledContent("Credits left", value: session.profile.map { String(Int($0.creditsRemaining)) } ?? "–")
-                } footer: {
-                    Text("Plans and credits are managed on the ClipForge website.")
+                    NavigationLink { BillingView() } label: {
+                        HStack {
+                            Label("Plan & billing", systemImage: "creditcard")
+                            Spacer()
+                            Text("\(session.profile?.planLabel ?? "–") · \(session.profile.map { String(Int($0.creditsRemaining)) } ?? "–") credits")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    NavigationLink { UpgradeRequestView() } label: {
+                        Label("Request a free upgrade", systemImage: "gift")
+                    }
+                }
+
+                Section("Publishing") {
+                    NavigationLink { ConnectionsView() } label: {
+                        Label("Connections", systemImage: "link")
+                    }
+                    NavigationLink { AnalyticsView() } label: {
+                        Label("Analytics", systemImage: "chart.bar.xaxis")
+                    }
                 }
 
                 Section {
+                    NavigationLink { SettingsView() } label: {
+                        Label("Settings", systemImage: "gearshape")
+                    }
+                    if session.profile?.isAdmin == true {
+                        Button { adminOpen = true } label: {
+                            Label("Admin", systemImage: "shield.lefthalf.filled")
+                        }
+                    }
                     Button { feedbackOpen = true } label: { Label("Send feedback", systemImage: "bubble.left") }
                     if let url = URL(string: AppConfig.webURL + "/terms") {
                         Link(destination: url) { Label("Terms of Service", systemImage: "doc.text") }
@@ -72,6 +97,8 @@ struct AccountView: View {
                 }
             }
             .tint(Color.primary)
+            .scrollContentBackground(.hidden)
+            .glassBackdrop()
             .navigationTitle("Account")
             .refreshable { await session.refreshProfile() }
             .confirmationDialog("Delete your account?", isPresented: $confirmDelete, titleVisibility: .visible) {
@@ -80,6 +107,7 @@ struct AccountView: View {
                 Text("This permanently deletes every project, clip and connected account. It can't be undone.")
             }
             .sheet(isPresented: $feedbackOpen) { FeedbackView() }
+            .sheet(isPresented: $adminOpen) { AdminView() }
             .errorAlert($alert)
         }
     }
@@ -105,6 +133,7 @@ struct FeedbackView: View {
     @State private var message = ""
     @State private var sending = false
     @State private var alert: AlertMessage?
+    @State private var history: [FeedbackRow] = []
 
     private static let categories = [("general", "General"), ("bug_report", "Bug"), ("feature_request", "Feature idea"), ("billing", "Billing")]
 
@@ -127,7 +156,13 @@ struct FeedbackView: View {
                 Section("Message") {
                     TextEditor(text: $message).frame(minHeight: 140)
                 }
+                if !history.isEmpty {
+                    Section("Your previous feedback") {
+                        ForEach(history) { row in feedbackRow(row) }
+                    }
+                }
             }
+            .task { await loadHistory() }
             .navigationTitle("Feedback")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -139,6 +174,41 @@ struct FeedbackView: View {
                 }
             }
             .errorAlert($alert)
+        }
+    }
+
+    private func feedbackRow(_ row: FeedbackRow) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                StatusPill(label: row.categoryLabel, tint: .secondary)
+                if let rating = row.rating {
+                    Text(String(repeating: "★", count: max(0, min(5, rating))))
+                        .font(.caption).foregroundStyle(Color.brand)
+                }
+                Spacer()
+                if let at = row.createdAt {
+                    Text(at.shortDateTime).font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+            Text(row.message).font(.subheadline)
+            if let reply = row.adminReply?.nilIfBlank {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("Reply from the team", systemImage: "arrowshape.turn.up.left.fill")
+                        .font(.caption.weight(.semibold)).foregroundStyle(Color.brand)
+                    Text(reply).font(.subheadline)
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.brandSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func loadHistory() async {
+        struct Response: Decodable { let feedback: [FeedbackRow] }
+        if let response: Response = try? await API.shared.get("/api/feedback") {
+            history = response.feedback
         }
     }
 

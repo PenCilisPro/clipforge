@@ -38,6 +38,7 @@ struct Profile: Decodable {
     let id: String
     let email: String?
     let displayName: String?
+    let avatarUrl: String?
     let plan: String
     let creditsRemaining: Double
     let isAdmin: Bool
@@ -47,6 +48,7 @@ struct Profile: Decodable {
         id = c.get("id") ?? ""
         email = c.get("email")
         displayName = c.get("displayName")
+        avatarUrl = c.get("avatarUrl")
         plan = c.get("plan") ?? "free"
         creditsRemaining = c.num("creditsRemaining") ?? 0
         isAdmin = c.bool("isAdmin") ?? false
@@ -369,7 +371,14 @@ enum ISODate {
     private static let plain = ISO8601DateFormatter()
 
     static func parse(_ s: String) -> Date? {
-        withFraction.date(from: s) ?? plain.date(from: s)
+        if let d = withFraction.date(from: s) ?? plain.date(from: s) { return d }
+        // Postgres sends microseconds ("…:00.123456+00:00"); the formatter
+        // only reliably takes milliseconds, so trim to 3 digits and retry.
+        guard let dot = s.firstIndex(of: ".") else { return nil }
+        let digits = s[s.index(after: dot)...].prefix(while: \.isNumber)
+        guard digits.count > 3 else { return nil }
+        let trimmed: String = String(s[..<dot]) + "." + String(digits.prefix(3)) + String(s[digits.endIndex...])
+        return withFraction.date(from: trimmed)
     }
 }
 

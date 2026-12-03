@@ -92,6 +92,38 @@ final class API {
         throw APIError.notSignedIn
     }
 
+    /// POST that answers with server-sent events (the assistant). Returns the
+    /// byte stream once the server has said 2xx; errors before the stream
+    /// starts come back as a normal JSON error, like `data`.
+    func stream(_ path: String, body: [String: Any]) async throws -> URLSession.AsyncBytes {
+        guard let user = Auth.auth().currentUser else { throw APIError.notSignedIn }
+        guard let url = URL(string: AppConfig.apiURL + path) else { throw APIError.badResponse }
+        let payload = try JSONSerialization.data(withJSONObject: body)
+        for attempt in 0..<2 {
+            let token = try await Self.idToken(user, forceRefresh: attempt > 0)
+            var request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.timeoutInterval = 120
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            request.httpBody = payload
+
+            let (bytes, response) = try await session.bytes(for: request)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if status == 401 && attempt == 0 { continue }
+            guard (200..<300).contains(status) else {
+                var data = Data()
+                for try await byte in bytes { data.append(byte) }
+                let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+                let message = (json?["error"] as? String) ?? "Request failed (\(status))"
+                throw APIError.server(message: message, status: status)
+            }
+            return bytes
+        }
+        throw APIError.notSignedIn
+    }
+
     private static func idToken(_ user: User, forceRefresh: Bool) async throws -> String {
         try await withCheckedThrowingContinuation { continuation in
             user.getIDTokenForcingRefresh(forceRefresh) { token, error in

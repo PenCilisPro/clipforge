@@ -7,6 +7,15 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		85D3D463392F71E2DC45001B /* AssistantView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDA831D8CDCE562C4F9E4404 /* AssistantView.swift */; };
+		614DD870DE95DAB02F2E5CF3 /* CalendarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F199D4C1C72FDEB6CEC4AE27 /* CalendarView.swift */; };
+		389A15A5BA23E7EE2DE94BA4 /* ScheduleSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7C08FCE81535CCEF469A005 /* ScheduleSheet.swift */; };
+		7EA64D30EC81E96376C3DE49 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FC2D134A8ED1550D1677332 /* SettingsView.swift */; };
+		FE59DB569215CD0F9AD9A6FF /* BillingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B17F49C5CA22A25DA770996E /* BillingView.swift */; };
+		7C652A6DD33C2C2BEC78A43D /* AnalyticsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5DD73EC1BAE781AD19FC9D2 /* AnalyticsView.swift */; };
+		FA1EEC76A3D8084BC1B19096 /* ConnectionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B65D78324F118E0DD51C92E /* ConnectionsView.swift */; };
+		52E1433E000CBE59459FB466 /* Social.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5539A2AA9349E4BF85CEBCDC /* Social.swift */; };
+		885E704E778AAAAFB1B0D436 /* Glass.swift in Sources */ = {isa = PBXBuildFile; fileRef = 629494F6E34DAD21FE397065 /* Glass.swift */; };
 		0384E63C0C38000BA409C126 /* EditorModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 202DB665D75813B8B8C606E6 /* EditorModel.swift */; };
 		1C2E752102904927AC14D7FD /* Media.swift in Sources */ = {isa = PBXBuildFile; fileRef = 995B95E3A47A2A7AAF3FE4E0 /* Media.swift */; };
 		22FA21C44A1CD20ED9608DA0 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8805229C85724E5170BA429 /* Models.swift */; };
@@ -31,6 +40,15 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		FDA831D8CDCE562C4F9E4404 /* AssistantView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantView.swift; sourceTree = "<group>"; };
+		F199D4C1C72FDEB6CEC4AE27 /* CalendarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarView.swift; sourceTree = "<group>"; };
+		F7C08FCE81535CCEF469A005 /* ScheduleSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleSheet.swift; sourceTree = "<group>"; };
+		0FC2D134A8ED1550D1677332 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		B17F49C5CA22A25DA770996E /* BillingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BillingView.swift; sourceTree = "<group>"; };
+		F5DD73EC1BAE781AD19FC9D2 /* AnalyticsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnalyticsView.swift; sourceTree = "<group>"; };
+		5B65D78324F118E0DD51C92E /* ConnectionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionsView.swift; sourceTree = "<group>"; };
+		5539A2AA9349E4BF85CEBCDC /* Social.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Social.swift; sourceTree = "<group>"; };
+		629494F6E34DAD21FE397065 /* Glass.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glass.swift; sourceTree = "<group>"; };
 		202DB665D75813B8B8C606E6 /* EditorModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorModel.swift; sourceTree = "<group>"; };
 		26858F66DF8624867574B286 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		269A150F385CF0E6EC99CABD /* ClipEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipEditorView.swift; sourceTree = "<group>"; };
@@ -70,6 +88,23 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		0EE07D43E57666564862F203 /* Assistant */ = {
+			isa = PBXGroup;
+			children = (
+				FDA831D8CDCE562C4F9E4404 /* AssistantView.swift */,
+			);
+			path = Assistant;
+			sourceTree = "<group>";
+		};
+		907A7767CEBB96A42257EBC1 /* Schedule */ = {
+			isa = PBXGroup;
+			children = (
+				F199D4C1C72FDEB6CEC4AE27 /* CalendarView.swift */,
+				F7C08FCE81535CCEF469A005 /* ScheduleSheet.swift */,
+			);
+			path = Schedule;
+			sourceTree = "<group>";
+		};
 		161E2F16A4F94E0399789334 /* Project */ = {
 			isa = PBXGroup;
 			children = (
@@ -140,6 +175,10 @@
 		59CBCE235AC3989F25B896CC /* Account */ = {
 			isa = PBXGroup;
 			children = (
+				0FC2D134A8ED1550D1677332 /* SettingsView.swift */,
+				B17F49C5CA22A25DA770996E /* BillingView.swift */,
+				F5DD73EC1BAE781AD19FC9D2 /* AnalyticsView.swift */,
+				5B65D78324F118E0DD51C92E /* ConnectionsView.swift */,
 				6D723EFD35CD53CB6DC8EF06 /* AccountView.swift */,
 			);
 			path = Account;
@@ -156,6 +195,8 @@
 		647E7164A06FF71518326D10 /* Core */ = {
 			isa = PBXGroup;
 			children = (
+				5539A2AA9349E4BF85CEBCDC /* Social.swift */,
+				629494F6E34DAD21FE397065 /* Glass.swift */,
 				CF941B0F1D5D6E056B96F171 /* API.swift */,
 				995B95E3A47A2A7AAF3FE4E0 /* Media.swift */,
 				A8805229C85724E5170BA429 /* Models.swift */,
@@ -192,6 +233,8 @@
 		F425C204D2AAB06B51B2761D /* Features */ = {
 			isa = PBXGroup;
 			children = (
+				0EE07D43E57666564862F203 /* Assistant */,
+				907A7767CEBB96A42257EBC1 /* Schedule */,
 				59CBCE235AC3989F25B896CC /* Account */,
 				AFFC62DC6B1D675B5EECBC84 /* Admin */,
 				A6BCD8F696F2BD872CE7957F /* Auth */,
@@ -295,6 +338,15 @@
 				0384E63C0C38000BA409C126 /* EditorModel.swift in Sources */,
 				29FC095A83886884FB2AE6AA /* EditorPanels.swift in Sources */,
 				FAF436755186B51892CFAA9F /* EditorPreview.swift in Sources */,
+				85D3D463392F71E2DC45001B /* AssistantView.swift in Sources */,
+				614DD870DE95DAB02F2E5CF3 /* CalendarView.swift in Sources */,
+				389A15A5BA23E7EE2DE94BA4 /* ScheduleSheet.swift in Sources */,
+				7EA64D30EC81E96376C3DE49 /* SettingsView.swift in Sources */,
+				FE59DB569215CD0F9AD9A6FF /* BillingView.swift in Sources */,
+				7C652A6DD33C2C2BEC78A43D /* AnalyticsView.swift in Sources */,
+				FA1EEC76A3D8084BC1B19096 /* ConnectionsView.swift in Sources */,
+				52E1433E000CBE59459FB466 /* Social.swift in Sources */,
+				885E704E778AAAAFB1B0D436 /* Glass.swift in Sources */,
 				7C1E4A2B9D3F5E6A8B0C1D2E /* EditorTimeline.swift in Sources */,
 				35F3046C43C629FE837E8BFD /* HomeView.swift in Sources */,
 				E9BC05E4107FA3F3CAD8DC86 /* ClipPlayerView.swift in Sources */,

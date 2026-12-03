@@ -18,12 +18,22 @@ Firebase project as the website. About 4,200 lines of Swift.
 | **Project** | Pipeline steps, clips sorted by virality, share transcript, delete. Long-press a clip to edit, save to Photos, share or duplicate |
 | **Player** | Full-screen vertical swipe between clips, save to Photos, share sheet, copy caption with hashtags |
 | **Clip editor** | CapCut-style layout: full-bleed preview, timecode/play bar, scrubbable timeline (fixed playhead, drag to scrub, pinch to zoom, tap the clip and drag its handles to trim, cached filmstrip thumbnails, caption/text/music tracks, mute toggle), undo/redo and a bottom tool bar that opens each tool as a sheet. **Trim**: start/end, set from playhead, split at playhead (captions split too). **Text**: 11 caption styles, 32 fonts, colour, 7 animations, position, size, width, letter spacing, words per screen, edit and delete caption lines, up to 10 text overlays (colour, bold, box, size, position, timing). **Brand**: outline and shadow (colour and size). **Frame**: 9:16, 1:1 or 16:9, fill or fit, blurred background, zoom, move, rotate, flip, volume, brightness, contrast, saturation, AI b-roll on/off. **Audio**: browse music by mood or search, preview, set project music, let AI pick. Also duplicate and re-render |
-| **Account** | Plan, credits, send feedback, Terms/Privacy, sign out, delete account |
-| **Admin** (admin accounts only) | Users and credits, feedback replies, upgrade request approve/reject, pricing plan editor, FAQ editor, logo upload/reset |
+| **Calendar** | Month grid of scheduled posts with status dots, day detail, cancel, reschedule, quick-schedule on a day. Schedule any ready clip (also from a clip's long-press menu) to a connected channel with caption prefill |
+| **Assistant** | AI chat with streamed replies, stop, suggestions, multiple chats saved on the device per account, credits shown. Text only (no photo attachments yet) |
+| **Account** | Plan & billing (current plan, credits, plans, request a plan), free-upgrade request form with screenshot and request history, Connections (YouTube/Instagram/TikTok/Facebook OAuth, multiple channels, disconnect), Analytics (YouTube views/likes/comments per video), Settings (name, avatar, password), feedback with history and admin replies, Terms/Privacy, sign out, delete account |
+| **Admin** (admin accounts only, opened from Account) | Users and credits, feedback replies, upgrade request approve/reject, pricing plan editor, FAQ editor, logo upload/reset |
 
-Not ported (still website-only): scheduling and calendar, social account
-connections, analytics, the AI assistant, upgrade request form, billing
-pages.
+**Design:** the new screens use Liquid Glass (`glassEffect`, glass button
+styles) on iOS 26 when built with Xcode 26, and a frosted-material fallback
+on iOS 17–25 or when built with Xcode 16 (see `Core/Glass.swift`).
+
+**Needs the matching backend:** Connections (returns to the app via
+`clipforge://connections`), Settings (`PATCH /api/me`) and feedback history
+(`GET /api/feedback`) use backend changes made alongside this app; deploy the
+backend before testing those.
+
+Not ported yet: photo attachments in the assistant (needs the public R2
+asset URL in Config.xcconfig).
 
 **Editor preview vs. final render:** the preview approximates caption
 fonts with the system font and uses simple shadows for outlines. The server

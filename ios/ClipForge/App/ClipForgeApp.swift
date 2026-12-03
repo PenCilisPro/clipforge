@@ -135,14 +135,15 @@ struct MainTabView: View {
             })
                 .tabItem { Label("Create", systemImage: "plus.circle") }
                 .tag(1)
+            CalendarView()
+                .tabItem { Label("Calendar", systemImage: "calendar") }
+                .tag(2)
+            AssistantView()
+                .tabItem { Label("Assistant", systemImage: "sparkles") }
+                .tag(3)
             AccountView()
                 .tabItem { Label("Account", systemImage: "person.crop.circle") }
-                .tag(2)
-            if session.profile?.isAdmin == true {
-                AdminView()
-                    .tabItem { Label("Admin", systemImage: "shield.lefthalf.filled") }
-                    .tag(3)
-            }
+                .tag(4)
         }
     }
 }

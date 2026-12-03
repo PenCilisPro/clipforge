@@ -28,6 +28,37 @@ router.get("/api/me", requireAuth, async (req, res, next) => {
   }
 });
 
+const profileSchema = z.object({
+  display_name: z.string().trim().max(100).nullish().transform((v) => v || null),
+  // Rendered as an image by the clients: only well-formed https URLs.
+  avatar_url: z
+    .string()
+    .trim()
+    .max(1000)
+    .nullish()
+    .transform((v) => v || null)
+    .refine((v) => v == null || /^https:\/\/[^\s]+$/i.test(v), "Avatar URL must be a valid https:// link"),
+});
+
+/** Update the editable profile fields (the mobile app; the web writes directly). */
+router.patch("/api/me", requireAuth, async (req, res, next) => {
+  try {
+    const body = profileSchema.parse(req.body ?? {});
+    const updates = {};
+    if ("display_name" in (req.body ?? {})) updates.display_name = body.display_name;
+    if ("avatar_url" in (req.body ?? {})) updates.avatar_url = body.avatar_url;
+    if (Object.keys(updates).length === 0) return res.status(400).json({ error: "Nothing to update" });
+    const { error } = await supabaseAdmin.from("profiles").update(updates).eq("id", req.user.id);
+    if (error) throw error;
+    res.json({ ok: true });
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      return res.status(400).json({ error: err.issues[0]?.message ?? "Invalid profile" });
+    }
+    next(err);
+  }
+});
+
 const deleteSchema = z.object({ confirm: z.literal("DELETE") });
 
 /**

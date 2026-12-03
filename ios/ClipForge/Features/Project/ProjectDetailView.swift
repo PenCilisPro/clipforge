@@ -12,6 +12,7 @@ struct ProjectDetailView: View {
     @State private var working = false
     @State private var confirmDelete = false
     @State private var editingClipId: String?
+    @State private var schedulingClip: Clip?
 
     struct PlayerStart: Identifiable { let id: String }
 
@@ -40,6 +41,7 @@ struct ProjectDetailView: View {
             }
         }
         .sheet(item: $share) { item in ShareSheet(items: item.items).presentationDetents([.medium, .large]) }
+        .sheet(item: $schedulingClip) { clip in ScheduleSheet(clip: clip) }
         .confirmationDialog("Delete this project?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete project", role: .destructive, action: deleteProject)
         } message: {
@@ -154,6 +156,9 @@ struct ProjectDetailView: View {
                     share = ShareItem(items: [url])
                 }
             } label: { Label("Share", systemImage: "square.and.arrow.up") }
+            Button { schedulingClip = clip } label: {
+                Label("Schedule post", systemImage: "calendar.badge.plus")
+            }
         }
         Button {
             act {

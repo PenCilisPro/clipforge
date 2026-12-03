@@ -139,7 +139,10 @@ router.get("/api/social/:platform/connect", requireAuth, async (req, res) => {
       .json({ error: `OAuth for ${platform} is not configured on this deployment` });
   }
 
-  const state = signState({ userId: req.user.id, platform });
+  // The iOS app passes ?return=app so the callback lands back in the app
+  // (clipforge://connections) instead of the website.
+  const returnToApp = req.query.return === "app";
+  const state = signState({ userId: req.user.id, platform, ...(returnToApp ? { app: true } : {}) });
 
   // First channel per platform is free; extra channels are a paid/admin feature.
   const { count } = await supabaseAdmin
@@ -176,13 +179,14 @@ router.get("/api/social/:platform/connect", requireAuth, async (req, res) => {
 // OAuth callback — exchange code, encrypt + store tokens, bounce to frontend
 router.get("/api/social/:platform/callback", async (req, res) => {
   const { platform } = req.params;
-  const frontendBase = `${env.frontendUrl}/dashboard/connections`;
+  let frontendBase = `${env.frontendUrl}/dashboard/connections`;
   const config = OAUTH_CONFIG[platform];
 
   try {
     if (!config) throw new Error("Unknown platform");
     const { code, state } = req.query;
     const stateData = verifyState(String(state));
+    if (stateData.app) frontendBase = "clipforge://connections";
     if (stateData.platform !== platform) throw new Error("Platform mismatch");
 
     const tokenRes = await fetch(config.tokenUrl, {
