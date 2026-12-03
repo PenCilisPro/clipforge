@@ -80,15 +80,34 @@ struct ClipEditorView: View {
     }
 }
 
-private enum Panel: String, CaseIterable, Identifiable {
-    case trim = "Trim", text = "Text", brand = "Brand", frame = "Frame", audio = "Audio"
+/// Bottom-bar tools, CapCut style. Split is a one-tap action; the rest open
+/// a sheet that replaces the timeline.
+private enum Tool: String, CaseIterable, Identifiable {
+    case trim, split, text, captions, style, canvas, adjust, audio
     var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .trim: return "Trim"
+        case .split: return "Split"
+        case .text: return "Text"
+        case .captions: return "Captions"
+        case .style: return "Style"
+        case .canvas: return "Canvas"
+        case .adjust: return "Adjust"
+        case .audio: return "Audio"
+        }
+    }
+
     var icon: String {
         switch self {
-        case .trim: return "timeline.selection"
+        case .trim: return "scissors"
+        case .split: return "square.split.2x1"
         case .text: return "textformat"
-        case .brand: return "paintbrush"
-        case .frame: return "crop"
+        case .captions: return "captions.bubble"
+        case .style: return "paintbrush.pointed"
+        case .canvas: return "aspectratio"
+        case .adjust: return "slider.horizontal.3"
         case .audio: return "music.note"
         }
     }
@@ -102,10 +121,12 @@ struct EditorScreen: View {
     @State private var cues: [Cue]
     @State private var cuesEdited = false
     @State private var editor = EditorPlayer()
-    @State private var panel: Panel = .text
+    @State private var tool: Tool?
     @State private var saving = false
     @State private var alert: AlertMessage?
     @State private var confirmDiscard = false
+    @State private var confirmSplit = false
+    @State private var unmutedVolume: Double = 1
 
     init(data: ClipEditorView.EditorData) {
         self.data = data
@@ -115,74 +136,241 @@ struct EditorScreen: View {
 
     private var dirty: Bool { draft != data.clip || cuesEdited }
 
+    private var tools: [Tool] {
+        data.isSource ? Tool.allCases : Tool.allCases.filter { $0 != .split }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            EditorCanvas(clip: draft, cues: cues, editor: editor)
-                .frame(maxHeight: 360)
-                .padding(.horizontal)
-                .padding(.top, 8)
-
-            Picker("Panel", selection: $panel) {
-                ForEach(Panel.allCases) { p in Label(p.rawValue, systemImage: p.icon).tag(p) }
-            }
-            .pickerStyle(.segmented)
-            .padding(.horizontal)
-            .padding(.vertical, 10)
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    switch panel {
-                    case .trim:
-                        TrimPanel(draft: $draft, editor: editor, sourceDuration: data.sourceDuration,
-                                  canTrim: data.isSource, onSplit: split)
-                    case .text:
-                        TextPanel(draft: $draft, cues: $cues, cuesEdited: $cuesEdited, editor: editor)
-                    case .brand:
-                        BrandPanel(draft: $draft)
-                    case .frame:
-                        FramePanel(draft: $draft, clipId: draft.id)
-                    case .audio:
-                        AudioPanel(clipId: draft.id, project: data.project)
-                    }
-                }
-                .padding(.horizontal)
-                .padding(.bottom, 24)
+            topBar
+            preview
+            playBar
+            if let tool {
+                toolSheet(tool)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else {
+                timeline
+                toolBar
             }
         }
-        .background(Color.appBackground)
-        .navigationTitle("Edit clip")
-        .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(dirty)
-        .toolbar {
-            if dirty {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Cancel") { confirmDiscard = true }
-                }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button { duplicate() } label: { Label("Duplicate clip", systemImage: "plus.square.on.square") }
-                    Button { regenerate() } label: { Label("Re-render as saved", systemImage: "arrow.clockwise") }
-                } label: { Image(systemName: "ellipsis.circle") }
-                .disabled(saving)
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                if saving { ProgressView() } else {
-                    Button("Render") { save() }.fontWeight(.semibold).disabled(!dirty)
-                }
-            }
-        }
+        .animation(.snappy(duration: 0.25), value: tool)
+        .background(Color.black.ignoresSafeArea())
+        .tint(Color.brand)
+        .preferredColorScheme(.dark)
+        .toolbar(.hidden, for: .navigationBar)
+        .toolbar(.hidden, for: .tabBar)
         .confirmationDialog("Discard your changes?", isPresented: $confirmDiscard, titleVisibility: .visible) {
             Button("Discard changes", role: .destructive) { dismiss() }
+        }
+        .confirmationDialog("Split at \(Format.duration(editor.clipTime))?", isPresented: $confirmSplit,
+                            titleVisibility: .visible) {
+            Button("Split into two clips") { split() }
+        } message: {
+            Text("Both parts re-render. Unsaved style changes aren't applied to them.")
         }
         .onAppear {
             editor.load(url: data.videoURL, isSource: data.isSource,
                         window: data.clip.startTime...max(data.clip.startTime + 0.1, data.clip.endTime))
+            if draft.videoVolume > 0 { unmutedVolume = draft.videoVolume }
+            editor.player.volume = Float(min(1, max(0, draft.videoVolume)))
         }
+        .onChange(of: draft.videoVolume) { _, v in editor.player.volume = Float(min(1, max(0, v))) }
         .onDisappear { editor.stop() }
         .onChange(of: draft.startTime) { _, _ in updateWindow() }
         .onChange(of: draft.endTime) { _, _ in updateWindow() }
         .errorAlert($alert)
+    }
+
+    // MARK: Layout
+
+    private var topBar: some View {
+        HStack(spacing: 10) {
+            Button {
+                if dirty { confirmDiscard = true } else { dismiss() }
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 17, weight: .semibold))
+                    .frame(width: 40, height: 40)
+            }
+            .accessibilityLabel("Close editor")
+
+            Spacer()
+
+            Button { tool = .canvas } label: {
+                HStack(spacing: 3) {
+                    Text(draft.outputAspect)
+                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
+                }
+                .font(.system(size: 13, weight: .semibold))
+                .padding(.horizontal, 10)
+                .frame(height: 30)
+                .background(Color.surfaceHigh, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            }
+            .accessibilityLabel("Aspect ratio \(draft.outputAspect)")
+
+            Menu {
+                Button { duplicate() } label: { Label("Duplicate clip", systemImage: "plus.square.on.square") }
+                Button { regenerate() } label: { Label("Re-render as saved", systemImage: "arrow.clockwise") }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 17, weight: .semibold))
+                    .frame(width: 36, height: 40)
+            }
+            .disabled(saving)
+
+            Button { save() } label: {
+                Group {
+                    if saving {
+                        ProgressView().tint(.white)
+                    } else {
+                        Text("Render").font(.system(size: 15, weight: .bold))
+                    }
+                }
+                .foregroundStyle(.white)
+                .frame(width: 84, height: 32)
+                .background(Color.brand, in: Capsule())
+                .opacity(dirty || saving ? 1 : 0.4)
+            }
+            .disabled(!dirty || saving)
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 8)
+        .frame(height: 50)
+    }
+
+    private var preview: some View {
+        EditorCanvas(clip: draft, cues: cues, editor: editor)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.vertical, 6)
+            .background(Color.black)
+            .layoutPriority(-1)
+    }
+
+    private var playBar: some View {
+        let total: Double = draft.duration
+        let now: Double = min(max(0, editor.clipTime), total)
+        return ZStack {
+            HStack {
+                Text("\(EditorTimeline.timecode(now)) / \(EditorTimeline.timecode(total))")
+                    .font(.system(size: 12, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.85))
+                Spacer()
+            }
+            Button { editor.toggle() } label: {
+                Image(systemName: editor.isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 20))
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 40)
+            }
+            .accessibilityLabel(editor.isPlaying ? "Pause" : "Play")
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 44)
+        .background(Color.appBackground)
+    }
+
+    private var timeline: some View {
+        EditorTimeline(
+            editor: editor,
+            videoURL: data.videoURL,
+            clipStart: data.isSource ? draft.startTime : 0,
+            duration: draft.duration,
+            cues: cues,
+            overlays: draft.textOverlays,
+            musicTitle: data.project.musicTitle,
+            muted: draft.videoVolume <= 0.001,
+            onToggleMute: toggleMute,
+            onVideo: { tool = .trim },
+            onCaptions: { tool = .captions },
+            onText: { tool = .text },
+            onAudio: { tool = .audio }
+        )
+        .frame(height: 196)
+        .background(Color.appBackground)
+    }
+
+    private var toolBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 4) {
+                ForEach(tools) { t in
+                    Button {
+                        if t == .split { confirmSplit = true } else { tool = t }
+                    } label: {
+                        VStack(spacing: 5) {
+                            Image(systemName: t.icon).font(.system(size: 20))
+                            Text(t.title).font(.system(size: 11, weight: .medium))
+                        }
+                        .foregroundStyle(.white)
+                        .frame(width: 64, height: 58)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(saving)
+                }
+            }
+            .padding(.horizontal, 8)
+        }
+        .frame(height: 70)
+        .background(Color.black)
+    }
+
+    private func toolSheet(_ t: Tool) -> some View {
+        VStack(spacing: 0) {
+            ZStack {
+                Text(t.title).font(.system(size: 15, weight: .semibold))
+                HStack {
+                    Spacer()
+                    Button { tool = nil } label: {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 32, height: 32)
+                            .background(Color.brand, in: Circle())
+                    }
+                    .accessibilityLabel("Done")
+                }
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 48)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    switch t {
+                    case .trim, .split:
+                        TrimPanel(draft: $draft, editor: editor, sourceDuration: data.sourceDuration,
+                                  canTrim: data.isSource, onSplit: { confirmSplit = true })
+                    case .text:
+                        TextOverlaysPanel(draft: $draft, editor: editor)
+                    case .captions:
+                        CaptionsPanel(draft: $draft, cues: $cues, cuesEdited: $cuesEdited, editor: editor)
+                    case .style:
+                        BrandPanel(draft: $draft)
+                    case .canvas:
+                        CanvasPanel(draft: $draft, clipId: draft.id)
+                    case .adjust:
+                        AdjustPanel(draft: $draft)
+                    case .audio:
+                        AudioPanel(clipId: draft.id, project: data.project)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.bottom, 24)
+            }
+        }
+        .frame(height: 360)
+        .background(
+            UnevenRoundedRectangle(topLeadingRadius: 16, topTrailingRadius: 16, style: .continuous)
+                .fill(Color.appBackground)
+                .ignoresSafeArea(edges: .bottom)
+        )
+    }
+
+    private func toggleMute() {
+        if draft.videoVolume > 0.001 {
+            unmutedVolume = draft.videoVolume
+            draft.videoVolume = 0
+        } else {
+            draft.videoVolume = unmutedVolume > 0.001 ? unmutedVolume : 1
+        }
     }
 
     private func updateWindow() {

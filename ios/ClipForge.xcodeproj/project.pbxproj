@@ -26,6 +26,7 @@
 		F86606991C0CE2478D94A706 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = FE39B654BC4C4D3BD4E208D4 /* GoogleSignIn */; };
 		FACC5CBB851085B7ED27B654 /* AccountView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D723EFD35CD53CB6DC8EF06 /* AccountView.swift */; };
 		FAF436755186B51892CFAA9F /* EditorPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5368975A24F0C8E8391382AA /* EditorPreview.swift */; };
+		7C1E4A2B9D3F5E6A8B0C1D2E /* EditorTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A9B8C7D6E5F4A3B2C1D0E9F /* EditorTimeline.swift */; };
 		FF9380D2180D04CAE757B943 /* ProjectDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8257C0F1C759FB953C9153CD /* ProjectDetailView.swift */; };
 /* End PBXBuildFile section */
 
@@ -38,6 +39,7 @@
 		365F22771EFD5770407D918E /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		470AD526B3A4B8CA0ADFC09B /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
 		5368975A24F0C8E8391382AA /* EditorPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorPreview.swift; sourceTree = "<group>"; };
+		3A9B8C7D6E5F4A3B2C1D0E9F /* EditorTimeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorTimeline.swift; sourceTree = "<group>"; };
 		61C9D9318FD7F996BD467462 /* Session.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Session.swift; sourceTree = "<group>"; };
 		6D723EFD35CD53CB6DC8EF06 /* AccountView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountView.swift; sourceTree = "<group>"; };
 		8257C0F1C759FB953C9153CD /* ProjectDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectDetailView.swift; sourceTree = "<group>"; };
@@ -99,6 +101,7 @@
 				202DB665D75813B8B8C606E6 /* EditorModel.swift */,
 				A5B1C3374ED7802D3A6CFC21 /* EditorPanels.swift */,
 				5368975A24F0C8E8391382AA /* EditorPreview.swift */,
+				3A9B8C7D6E5F4A3B2C1D0E9F /* EditorTimeline.swift */,
 			);
 			path = Editor;
 			sourceTree = "<group>";
@@ -292,6 +295,7 @@
 				0384E63C0C38000BA409C126 /* EditorModel.swift in Sources */,
 				29FC095A83886884FB2AE6AA /* EditorPanels.swift in Sources */,
 				FAF436755186B51892CFAA9F /* EditorPreview.swift in Sources */,
+				7C1E4A2B9D3F5E6A8B0C1D2E /* EditorTimeline.swift in Sources */,
 				35F3046C43C629FE837E8BFD /* HomeView.swift in Sources */,
 				E9BC05E4107FA3F3CAD8DC86 /* ClipPlayerView.swift in Sources */,
 				FF9380D2180D04CAE757B943 /* ProjectDetailView.swift in Sources */,

@@ -50,6 +50,20 @@ final class EditorPlayer {
 
     func toggle() {
         if player.timeControlStatus == .playing { player.pause() } else { player.play() }
+        isPlaying = player.timeControlStatus == .playing || player.rate > 0
+    }
+
+    func pause() {
+        player.pause()
+        isPlaying = false
+    }
+
+    /// Fast, slightly imprecise seek for timeline dragging.
+    func scrub(to seconds: Double) {
+        let tolerance = CMTime(seconds: 0.05, preferredTimescale: 600)
+        player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600),
+                    toleranceBefore: tolerance, toleranceAfter: tolerance)
+        time = seconds
     }
 
     func stop() {
@@ -94,19 +108,8 @@ struct EditorCanvas: View {
             .clipped()
         }
         .aspectRatio(aspect, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .contentShape(Rectangle())
         .onTapGesture { editor.toggle() }
-        .overlay {
-            if !editor.isPlaying {
-                Image(systemName: "play.fill")
-                    .font(.title)
-                    .foregroundStyle(.white)
-                    .frame(width: 56, height: 56)
-                    .background(.black.opacity(0.4), in: Circle())
-                    .allowsHitTesting(false)
-            }
-        }
     }
 
     // Values are computed up front with explicit CGFloat/Color types: long

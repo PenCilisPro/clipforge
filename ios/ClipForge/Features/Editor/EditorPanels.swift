@@ -9,11 +9,15 @@ struct PanelSection<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            Text(title.uppercased())
+                .font(.system(size: 11, weight: .semibold))
+                .kerning(0.6)
+                .foregroundStyle(.secondary)
             content
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .card(padding: 14)
+        .padding(14)
+        .background(Color.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
 
@@ -92,9 +96,9 @@ struct TrimPanel: View {
     }
 }
 
-// MARK: - Text (captions + overlays)
+// MARK: - Captions
 
-struct TextPanel: View {
+struct CaptionsPanel: View {
     @Binding var draft: Clip
     @Binding var cues: [Cue]
     @Binding var cuesEdited: Bool
@@ -175,7 +179,28 @@ struct TextPanel: View {
                 .foregroundStyle(.secondary)
             }
         }
+    }
 
+    /// Picking a preset position clears any free placement.
+    private var positionBinding: Binding<String> {
+        Binding(
+            get: { draft.captionPosition },
+            set: {
+                draft.captionPosition = $0
+                draft.captionX = nil
+                draft.captionY = nil
+            }
+        )
+    }
+}
+
+// MARK: - Text overlays
+
+struct TextOverlaysPanel: View {
+    @Binding var draft: Clip
+    let editor: EditorPlayer
+
+    var body: some View {
         PanelSection(title: "Text overlays (\(draft.textOverlays.count)/10)") {
             ForEach($draft.textOverlays) { $overlay in
                 OverlayEditor(overlay: $overlay, clipDuration: draft.duration) {
@@ -191,20 +216,9 @@ struct TextPanel: View {
                 o.end = ((start + length) * 100).rounded() / 100
                 draft.textOverlays.append(o)
             } label: { Label("Add text", systemImage: "plus") }
+            .buttonStyle(.borderedProminent)
             .disabled(draft.textOverlays.count >= 10)
         }
-    }
-
-    /// Picking a preset position clears any free placement.
-    private var positionBinding: Binding<String> {
-        Binding(
-            get: { draft.captionPosition },
-            set: {
-                draft.captionPosition = $0
-                draft.captionX = nil
-                draft.captionY = nil
-            }
-        )
     }
 }
 
@@ -277,9 +291,9 @@ struct BrandPanel: View {
     }
 }
 
-// MARK: - Frame (canvas + adjust + b-roll)
+// MARK: - Canvas (frame + b-roll)
 
-struct FramePanel: View {
+struct CanvasPanel: View {
     @Binding var draft: Clip
     let clipId: String
     @State private var brollBusy = false
@@ -321,21 +335,6 @@ struct FramePanel: View {
             .pickerStyle(.segmented)
         }
 
-        PanelSection(title: "Adjust") {
-            SliderRow(label: "Volume", value: $draft.videoVolume, range: 0...2, step: 0.05,
-                      format: { "\(Int(($0 * 100).rounded()))%" })
-            SliderRow(label: "Brightness", value: $draft.videoBrightness, range: -50...50)
-            SliderRow(label: "Contrast", value: $draft.videoContrast, range: -50...50)
-            SliderRow(label: "Saturation", value: $draft.videoSaturation, range: -100...100)
-            Button("Reset adjustments") {
-                draft.videoVolume = 1
-                draft.videoBrightness = 0
-                draft.videoContrast = 0
-                draft.videoSaturation = 0
-            }
-            .font(.footnote)
-        }
-
         PanelSection(title: "B-roll") {
             HStack {
                 Toggle("AI b-roll", isOn: Binding(get: { brollOn }, set: setBroll)).tint(Color.brand)
@@ -361,6 +360,29 @@ struct FramePanel: View {
                 alert = AlertMessage("Couldn't change b-roll", error)
             }
             brollBusy = false
+        }
+    }
+}
+
+// MARK: - Adjust
+
+struct AdjustPanel: View {
+    @Binding var draft: Clip
+
+    var body: some View {
+        PanelSection(title: "Adjust") {
+            SliderRow(label: "Volume", value: $draft.videoVolume, range: 0...2, step: 0.05,
+                      format: { "\(Int(($0 * 100).rounded()))%" })
+            SliderRow(label: "Brightness", value: $draft.videoBrightness, range: -50...50)
+            SliderRow(label: "Contrast", value: $draft.videoContrast, range: -50...50)
+            SliderRow(label: "Saturation", value: $draft.videoSaturation, range: -100...100)
+            Button("Reset adjustments") {
+                draft.videoVolume = 1
+                draft.videoBrightness = 0
+                draft.videoContrast = 0
+                draft.videoSaturation = 0
+            }
+            .font(.footnote)
         }
     }
 }
