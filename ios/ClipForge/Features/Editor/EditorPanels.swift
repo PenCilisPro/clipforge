@@ -389,16 +389,22 @@ struct AdjustPanel: View {
 
 // MARK: - Audio (project music)
 
+struct MusicChoice: Equatable {
+    let title: String
+    let artist: String?
+}
+
 struct AudioPanel: View {
     let clipId: String
     let project: ProjectDetail
+    /// Owned by the editor so the timeline's music row updates immediately.
+    @Binding var music: MusicChoice?
 
     @State private var mood = "background"
     @State private var query = ""
     @State private var tracks: [MusicTrack] = []
     @State private var configured = true
     @State private var loading = false
-    @State private var current: (title: String, artist: String?)?
     @State private var previewing: String?
     @State private var previewPlayer = AVPlayer()
     @State private var busy = false
@@ -406,8 +412,8 @@ struct AudioPanel: View {
 
     var body: some View {
         PanelSection(title: "Music for this project") {
-            if let current {
-                Label("\(current.title)\(current.artist.map { " — \($0)" } ?? "")", systemImage: "music.note")
+            if let music {
+                Label("\(music.title)\(music.artist.map { " — \($0)" } ?? "")", systemImage: "music.note")
                     .font(.subheadline)
             } else {
                 Text("No music yet.").font(.subheadline).foregroundStyle(.secondary)
@@ -444,9 +450,6 @@ struct AudioPanel: View {
             }
         }
         .task(id: mood) { await loadTracks() }
-        .onAppear {
-            if let title = project.musicTitle { current = (title, project.musicArtist) }
-        }
         .onDisappear { previewPlayer.pause() }
         .errorAlert($alert)
     }
@@ -509,7 +512,7 @@ struct AudioPanel: View {
                     "music_artist": track.artist,
                     "music_mood": mood,
                 ])
-                current = (track.name, track.artist)
+                music = MusicChoice(title: track.name, artist: track.artist.nilIfBlank)
             } catch {
                 alert = AlertMessage("Couldn't set the music", error)
             }
@@ -526,7 +529,7 @@ struct AudioPanel: View {
             }
             do {
                 let response: Response = try await API.shared.send("/api/clips/\(clipId)/music/ai")
-                current = (response.track.name, response.track.artist)
+                music = MusicChoice(title: response.track.name, artist: response.track.artist)
             } catch {
                 alert = AlertMessage("Couldn't pick music", error)
             }

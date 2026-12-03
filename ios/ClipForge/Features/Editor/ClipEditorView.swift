@@ -16,6 +16,7 @@ struct ClipEditorView: View {
         let videoURL: URL
         let isSource: Bool
         let sourceDuration: Double?
+        let thumbnailURL: URL?
     }
 
     var body: some View {
@@ -71,7 +72,8 @@ struct ClipEditorView: View {
 
             loaded = EditorData(
                 clip: clip, project: response.project, cues: cues, videoURL: videoURL,
-                isSource: isSource, sourceDuration: source?.duration ?? response.project.durationSeconds
+                isSource: isSource, sourceDuration: source?.duration ?? response.project.durationSeconds,
+                thumbnailURL: playback?.thumbnailUrl.flatMap { URL(string: $0) }
             )
             error = nil
         } catch {
@@ -113,6 +115,14 @@ private enum Tool: String, CaseIterable, Identifiable {
     }
 }
 
+/// What undo/redo restores. B-roll is left out: it's changed on the server
+/// immediately, so undoing it locally would only make the toggle lie.
+private struct EditState: Equatable {
+    var draft: Clip
+    var cues: [Cue]
+    var cuesEdited: Bool
+}
+
 struct EditorScreen: View {
     let data: ClipEditorView.EditorData
 
@@ -127,11 +137,30 @@ struct EditorScreen: View {
     @State private var confirmDiscard = false
     @State private var confirmSplit = false
     @State private var unmutedVolume: Double = 1
+    @State private var zoom: CGFloat = 48
+    @State private var music: MusicChoice?
+
+    // Undo/redo: edits are committed after a short pause, so a slider drag
+    // or a trim-handle drag is one step, not hundreds.
+    @State private var undoStack: [EditState] = []
+    @State private var redoStack: [EditState] = []
+    @State private var committed: EditState
+    @State private var pendingCommit: Task<Void, Never>?
 
     init(data: ClipEditorView.EditorData) {
         self.data = data
         _draft = State(initialValue: data.clip)
         _cues = State(initialValue: data.cues)
+        var initial = data.clip
+        initial.brollJson = nil
+        _committed = State(initialValue: EditState(draft: initial, cues: data.cues, cuesEdited: false))
+        _music = State(initialValue: data.project.musicTitle.map { MusicChoice(title: $0, artist: data.project.musicArtist) })
+    }
+
+    private var snapshot: EditState {
+        var d = draft
+        d.brollJson = nil
+        return EditState(draft: d, cues: cues, cuesEdited: cuesEdited)
     }
 
     private var dirty: Bool { draft != data.clip || cuesEdited }
@@ -175,7 +204,11 @@ struct EditorScreen: View {
             editor.player.volume = Float(min(1, max(0, draft.videoVolume)))
         }
         .onChange(of: draft.videoVolume) { _, v in editor.player.volume = Float(min(1, max(0, v))) }
-        .onDisappear { editor.stop() }
+        .onChange(of: snapshot) { _, _ in scheduleCommit() }
+        .onDisappear {
+            editor.stop()
+            pendingCommit?.cancel()
+        }
         .onChange(of: draft.startTime) { _, _ in updateWindow() }
         .onChange(of: draft.endTime) { _, _ in updateWindow() }
         .errorAlert($alert)
@@ -250,12 +283,27 @@ struct EditorScreen: View {
         let total: Double = draft.duration
         let now: Double = min(max(0, editor.clipTime), total)
         return ZStack {
-            HStack {
+            HStack(spacing: 2) {
                 Text("\(EditorTimeline.timecode(now)) / \(EditorTimeline.timecode(total))")
                     .font(.system(size: 12, weight: .medium).monospacedDigit())
                     .foregroundStyle(.white.opacity(0.85))
                 Spacer()
+                Button(action: undo) {
+                    Image(systemName: "arrow.uturn.backward")
+                        .font(.system(size: 16, weight: .medium))
+                        .frame(width: 40, height: 40)
+                }
+                .disabled(undoStack.isEmpty && snapshot == committed)
+                .accessibilityLabel("Undo")
+                Button(action: redo) {
+                    Image(systemName: "arrow.uturn.forward")
+                        .font(.system(size: 16, weight: .medium))
+                        .frame(width: 40, height: 40)
+                }
+                .disabled(redoStack.isEmpty)
+                .accessibilityLabel("Redo")
             }
+            .foregroundStyle(.white)
             Button { editor.toggle() } label: {
                 Image(systemName: editor.isPlaying ? "pause.fill" : "play.fill")
                     .font(.system(size: 20))
@@ -273,11 +321,15 @@ struct EditorScreen: View {
         EditorTimeline(
             editor: editor,
             videoURL: data.videoURL,
-            clipStart: data.isSource ? draft.startTime : 0,
-            duration: draft.duration,
+            fallbackThumbnail: data.thumbnailURL,
+            isSource: data.isSource,
+            sourceDuration: data.sourceDuration,
+            startTime: $draft.startTime,
+            endTime: $draft.endTime,
+            pps: $zoom,
             cues: cues,
             overlays: draft.textOverlays,
-            musicTitle: data.project.musicTitle,
+            musicTitle: music?.title,
             muted: draft.videoVolume <= 0.001,
             onToggleMute: toggleMute,
             onVideo: { tool = .trim },
@@ -349,7 +401,7 @@ struct EditorScreen: View {
                     case .adjust:
                         AdjustPanel(draft: $draft)
                     case .audio:
-                        AudioPanel(clipId: draft.id, project: data.project)
+                        AudioPanel(clipId: draft.id, project: data.project, music: $music)
                     }
                 }
                 .padding(.horizontal, 12)
@@ -362,6 +414,53 @@ struct EditorScreen: View {
                 .fill(Color.appBackground)
                 .ignoresSafeArea(edges: .bottom)
         )
+    }
+
+    // MARK: Undo / redo
+
+    private func scheduleCommit() {
+        pendingCommit?.cancel()
+        pendingCommit = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(450))
+            if Task.isCancelled { return }
+            commit()
+        }
+    }
+
+    /// Record the current state as an undo step if it changed.
+    private func commit() {
+        let now = snapshot
+        guard now != committed else { return }
+        undoStack.append(committed)
+        if undoStack.count > 60 { undoStack.removeFirst() }
+        redoStack.removeAll()
+        committed = now
+    }
+
+    private func undo() {
+        pendingCommit?.cancel()
+        commit()
+        guard let previous = undoStack.popLast() else { return }
+        redoStack.append(committed)
+        restore(previous)
+    }
+
+    private func redo() {
+        pendingCommit?.cancel()
+        commit()
+        guard let next = redoStack.popLast() else { return }
+        undoStack.append(committed)
+        restore(next)
+    }
+
+    private func restore(_ state: EditState) {
+        var d = state.draft
+        d.brollJson = draft.brollJson
+        draft = d
+        cues = state.cues
+        cuesEdited = state.cuesEdited
+        committed = state
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 
     private func toggleMute() {
