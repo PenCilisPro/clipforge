@@ -127,6 +127,7 @@ struct EditorScreen: View {
     let data: ClipEditorView.EditorData
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(TabChrome.self) private var chrome: TabChrome?
     @State private var draft: Clip
     @State private var cues: [Cue]
     @State private var cuesEdited = false
@@ -200,12 +201,14 @@ struct EditorScreen: View {
         .onAppear {
             editor.load(url: data.videoURL, isSource: data.isSource,
                         window: data.clip.startTime...max(data.clip.startTime + 0.1, data.clip.endTime))
+            chrome?.hiddenBy.insert("editor")
             if draft.videoVolume > 0 { unmutedVolume = draft.videoVolume }
             editor.player.volume = Float(min(1, max(0, draft.videoVolume)))
         }
         .onChange(of: draft.videoVolume) { _, v in editor.player.volume = Float(min(1, max(0, v))) }
         .onChange(of: snapshot) { _, _ in scheduleCommit() }
         .onDisappear {
+            chrome?.hiddenBy.remove("editor")
             editor.stop()
             pendingCommit?.cancel()
         }

@@ -37,6 +37,20 @@ extension View {
         #endif
     }
 
+    /// A round tinted glass button face (the tab bar's Create button).
+    @ViewBuilder
+    func glassOrb(tint: Color) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            self.glassEffect(Glass.regular.tint(tint).interactive(), in: .circle)
+        } else {
+            self.modifier(OrbFallback(tint: tint))
+        }
+        #else
+        self.modifier(OrbFallback(tint: tint))
+        #endif
+    }
+
     /// Glass button style. `prominent` is the orange call-to-action.
     @ViewBuilder
     func glassButton(prominent: Bool = false) -> some View {
@@ -92,6 +106,19 @@ private struct FrostedCapsuleFallback: ViewModifier {
             .background(.ultraThinMaterial, in: Capsule())
             .background((tint ?? Color.clear).opacity(0.18), in: Capsule())
             .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5))
+    }
+}
+
+private struct OrbFallback: ViewModifier {
+    let tint: Color
+
+    func body(content: Content) -> some View {
+        content
+            .background(
+                Circle().fill(LinearGradient(colors: [tint.opacity(0.95), tint],
+                                             startPoint: .top, endPoint: .bottom))
+            )
+            .overlay(Circle().strokeBorder(Color.white.opacity(0.35), lineWidth: 0.5))
     }
 }
 

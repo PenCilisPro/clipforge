@@ -23,6 +23,8 @@ Firebase project as the website. About 4,200 lines of Swift.
 | **Account** | Plan & billing (current plan, credits, plans, request a plan), free-upgrade request form with screenshot and request history, Connections (YouTube/Instagram/TikTok/Facebook OAuth, multiple channels, disconnect), Analytics (YouTube views/likes/comments per video), Settings (name, avatar, password), feedback with history and admin replies, Terms/Privacy, sign out, delete account |
 | **Admin** (admin accounts only, opened from Account) | Users and credits, feedback replies, upgrade request approve/reject, pricing plan editor, FAQ editor, logo upload/reset |
 
+**Tab bar:** custom glass bar (Home · Calendar · Create · Assistant · Account) with a larger raised Create button in the middle; hidden in the clip editor and while the keyboard is up.
+
 **Design:** the new screens use Liquid Glass (`glassEffect`, glass button
 styles) on iOS 26 when built with Xcode 26, and a frosted-material fallback
 on iOS 17–25 or when built with Xcode 16 (see `Core/Glass.swift`).
