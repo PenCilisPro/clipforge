@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import { KeyRound, Save, UserRound } from "lucide-react";
 import { toast } from "sonner";
 
@@ -11,38 +10,30 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Skeleton } from "@/components/ui/skeleton";
 import { DeleteAccountCard } from "@/components/dashboard/delete-account-card";
+import { useDashboardSession } from "@/components/dashboard/session-context";
 
 export default function SettingsPage() {
-  const router = useRouter();
-  const [loading, setLoading] = useState(true);
-  const [email, setEmail] = useState("");
+  const { user, profile, profileLoaded, patchProfile } = useDashboardSession();
+  const email = user.email;
   const [displayName, setDisplayName] = useState("");
   const [avatarUrl, setAvatarUrl] = useState("");
+  // Fill the form once from the layout's profile. If the user already typed
+  // while it was loading, keep what they typed.
+  const filled = useRef(false);
+  const touched = useRef(false);
   const [savingProfile, setSavingProfile] = useState(false);
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [savingPassword, setSavingPassword] = useState(false);
 
   useEffect(() => {
-    (async () => {
-      const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) return;
-      setEmail(user.email ?? "");
-      const { data: profile } = await supabase
-        .from("profiles")
-        .select("display_name, avatar_url")
-        .eq("id", user.id)
-        .single();
-      setDisplayName(profile?.display_name ?? "");
-      setAvatarUrl(profile?.avatar_url ?? "");
-      setLoading(false);
-    })();
-  }, []);
+    if (filled.current || !profileLoaded) return;
+    filled.current = true;
+    if (touched.current) return;
+    setDisplayName((profile?.display_name as string | null) ?? "");
+    setAvatarUrl((profile?.avatar_url as string | null) ?? "");
+  }, [profile, profileLoaded]);
 
   async function saveProfile() {
     if (savingProfile) return;
@@ -59,21 +50,18 @@ export default function SettingsPage() {
     }
     setSavingProfile(true);
     try {
-      const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) throw new Error("Not signed in");
-      const { error } = await supabase
+      const patch = {
+        display_name: displayName.trim() || null,
+        avatar_url: url || null,
+      };
+      const { error } = await createClient()
         .from("profiles")
-        .update({
-          display_name: displayName.trim() || null,
-          avatar_url: url || null,
-        })
+        .update(patch)
         .eq("id", user.id);
       if (error) throw error;
+      // Update the sidebar name/avatar in place; no refetch needed.
+      patchProfile(patch);
       toast.success("Profile updated");
-      router.refresh();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to update profile");
     } finally {
@@ -105,15 +93,6 @@ export default function SettingsPage() {
     }
   }
 
-  if (loading) {
-    return (
-      <div className="mx-auto max-w-2xl space-y-4">
-        <Skeleton className="h-8 w-48" />
-        <Skeleton className="h-64 w-full" />
-      </div>
-    );
-  }
-
   return (
     <Reveal className="mx-auto max-w-2xl space-y-6">
       <div>
@@ -141,20 +120,26 @@ export default function SettingsPage() {
             <Label className="text-xs">Display name</Label>
             <Input
               value={displayName}
-              placeholder="Your name"
-              onChange={(e) => setDisplayName(e.target.value)}
+              placeholder={profileLoaded ? "Your name" : "Loading…"}
+              onChange={(e) => {
+                touched.current = true;
+                setDisplayName(e.target.value);
+              }}
             />
           </div>
           <div className="space-y-1.5">
             <Label className="text-xs">Avatar URL (https)</Label>
             <Input
               value={avatarUrl}
-              placeholder="https://example.com/avatar.png"
-              onChange={(e) => setAvatarUrl(e.target.value)}
+              placeholder={profileLoaded ? "https://example.com/avatar.png" : "Loading…"}
+              onChange={(e) => {
+                touched.current = true;
+                setAvatarUrl(e.target.value);
+              }}
             />
           </div>
           <div className="flex justify-end">
-            <Button onClick={saveProfile} disabled={savingProfile}>
+            <Button onClick={saveProfile} disabled={savingProfile || !profileLoaded}>
               <Save className="h-4 w-4" />
               {savingProfile ? "Saving…" : "Save profile"}
             </Button>
