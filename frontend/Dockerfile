@@ -1,8 +1,18 @@
 FROM node:20-alpine
 WORKDIR /app
-COPY frontend/package*.json ./
-RUN npm install
-COPY frontend/. .
+# Install from the ROOT lockfile (npm workspaces): the frontend has no lockfile
+# of its own, and a bare `npm install` floats to the newest transitive deps.
+# That broke the build once (csstype 3.2.4 vs framer-motion 11 types) while
+# Vercel, which uses the lockfile, built the same commit fine. `npm ci`
+# validates every workspace manifest, so all three package.json files are
+# copied, but only the frontend's dependencies are installed.
+COPY package.json package-lock.json ./
+COPY frontend/package.json frontend/
+COPY backend/package.json backend/
+COPY worker/package.json worker/
+RUN npm ci --workspace frontend --include-workspace-root=false --no-audit --no-fund
+COPY frontend/. frontend/
+WORKDIR /app/frontend
 # NEXT_PUBLIC_* vars are inlined at build time — pass them as build args.
 ARG NEXT_PUBLIC_FIREBASE_API_KEY
 ARG NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN
