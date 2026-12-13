@@ -3,6 +3,11 @@ import { z } from "zod";
 import { supabaseAdmin } from "../lib/supabase.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requireAdmin } from "../middleware/admin.js";
+import {
+  CREDIT_STORE_KEY,
+  creditStoreSchema,
+  parseStoredCreditStore,
+} from "../lib/credit-store.js";
 
 const router = Router();
 
@@ -69,5 +74,42 @@ router.patch(
     }
   }
 );
+
+/** Public credit packs + event pricing for the buy-credits page. */
+router.get("/api/credit-store", async (req, res, next) => {
+  try {
+    const { data } = await supabaseAdmin
+      .from("app_branding")
+      .select("value")
+      .eq("key", CREDIT_STORE_KEY)
+      .maybeSingle();
+    res.set("Cache-Control", "no-store");
+    res.json({ store: parseStoredCreditStore(data?.value) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/** Admin: replace the credit store config (packs, discounts, event prices). */
+router.put("/api/admin/credit-store", requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    const store = creditStoreSchema.parse(req.body?.store);
+    const { error } = await supabaseAdmin.from("app_branding").upsert(
+      {
+        key: CREDIT_STORE_KEY,
+        value: JSON.stringify(store),
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "key" }
+    );
+    if (error) throw error;
+    res.json({ store });
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      return res.status(400).json({ error: err.issues[0]?.message ?? "Invalid credit store" });
+    }
+    next(err);
+  }
+});
 
 export default router;
