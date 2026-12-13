@@ -23,6 +23,7 @@ import {
   type OnboardingAnswers,
   type OnboardingStatus,
 } from "@/lib/onboarding";
+import { apiFetch } from "@/lib/api";
 import { createClient } from "@/lib/supabase/client";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
@@ -31,6 +32,29 @@ type Step = (typeof STEPS)[number] | "done";
 
 /** Local fallback so a failed save never traps the user in a redirect loop. */
 export const doneKey = (uid: string) => `cf-onboarding-done:v1:${uid}`;
+
+function markDoneLocally(uid: string, status: OnboardingStatus) {
+  try {
+    localStorage.setItem(doneKey(uid), status);
+  } catch {
+    // storage unavailable: the profile flag is the source of truth anyway
+  }
+}
+
+/** Name the actual problem: offline, signed out, or blocked by the server. */
+function saveErrorMessage(err: unknown): string {
+  const msg = err instanceof Error ? err.message : String(err ?? "");
+  if (typeof navigator !== "undefined" && !navigator.onLine) {
+    return "You're offline. Reconnect, then press Finish again.";
+  }
+  if (/permission|insufficient/i.test(msg)) {
+    return "We couldn't save your answers: the server refused the write. Press Finish to retry, or continue without saving.";
+  }
+  if (/not signed in|unauthenticated|401/i.test(msg)) {
+    return "Your session expired before we could save. Log in again, or continue without saving.";
+  }
+  return "We couldn't save your answers. Press Finish to retry, or continue without saving.";
+}
 
 const pill =
   "inline-flex h-11 items-center justify-center gap-2 rounded-full px-6 text-sm font-medium transition-[background-color,border-color,transform,box-shadow,opacity] duration-200 active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ring-offset-background disabled:pointer-events-none disabled:opacity-40";
@@ -62,29 +86,45 @@ export function WelcomeFlow({
 
   const persist = useCallback(
     async (status: OnboardingStatus) => {
-      const supabase = createClient();
       const name = answers.displayName.trim();
-      const { error } = await supabase
-        .from("profiles")
-        .update({
-          ...(name ? { display_name: name } : {}),
-          onboarding_status: status,
-          onboarding: {
+      // Backend first: it writes with the admin SDK, so it doesn't depend on
+      // the deployed Firestore rules. The direct write is the fallback for a
+      // backend that's down or not yet deployed with this route.
+      try {
+        await apiFetch("/api/me/onboarding", {
+          method: "POST",
+          body: {
+            status,
+            display_name: name || null,
             role: answers.role,
             platforms: answers.platforms,
             goal: answers.goal,
             source: answers.source,
-            finished_at: new Date().toISOString(),
-            version: 1,
           },
-        })
-        .eq("id", uid);
-      if (error) throw new Error(error.message);
-      try {
-        localStorage.setItem(doneKey(uid), status);
-      } catch {
-        // storage unavailable: the profile flag is the source of truth anyway
+        });
+      } catch (apiErr) {
+        const supabase = createClient();
+        const { error } = await supabase
+          .from("profiles")
+          .update({
+            ...(name ? { display_name: name } : {}),
+            onboarding_status: status,
+            onboarding: {
+              role: answers.role,
+              platforms: answers.platforms,
+              goal: answers.goal,
+              source: answers.source,
+              finished_at: new Date().toISOString(),
+              version: 1,
+            },
+          })
+          .eq("id", uid);
+        if (error) {
+          console.error("[welcome] save failed", { api: apiErr, firestore: error });
+          throw new Error(error.message);
+        }
       }
+      markDoneLocally(uid, status);
     },
     [answers, uid]
   );
@@ -102,8 +142,8 @@ export function WelcomeFlow({
       try {
         await persist("complete");
         go(1);
-      } catch {
-        setSaveError("Couldn't save your answers. Check your connection and try again.");
+      } catch (err) {
+        setSaveError(saveErrorMessage(err));
       } finally {
         setSaving(false);
       }
@@ -112,14 +152,19 @@ export function WelcomeFlow({
     go(1);
   }
 
+  /** Saving failed twice: let them in anyway; this browser won't ask again. */
+  function continueAnyway() {
+    markDoneLocally(uid, "complete");
+    setSaveError(null);
+    go(1);
+  }
+
   async function skipAll() {
     setSaving(true);
     try {
       await persist("skipped");
     } catch {
-      try {
-        localStorage.setItem(doneKey(uid), "skipped");
-      } catch {}
+      markDoneLocally(uid, "skipped");
     }
     router.push("/dashboard");
   }
@@ -323,9 +368,22 @@ export function WelcomeFlow({
                     })}
                   </div>
                   {saveError && (
-                    <p role="alert" className="mt-5 rounded-xl bg-destructive/10 px-4 py-3 text-sm text-destructive">
-                      {saveError}
-                    </p>
+                    <motion.div
+                      role="alert"
+                      initial={reduce ? false : { opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.3, ease: EASE }}
+                      className="mt-6 flex flex-col gap-3 rounded-2xl border border-destructive/25 bg-destructive/[0.07] p-4 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <p className="min-w-0 flex-1 text-sm leading-snug text-destructive">{saveError}</p>
+                      <button
+                        type="button"
+                        onClick={continueAnyway}
+                        className="shrink-0 self-start rounded-full px-3 py-1.5 text-sm font-medium text-foreground underline decoration-foreground/30 underline-offset-4 transition-colors hover:decoration-foreground sm:self-auto"
+                      >
+                        Continue without saving
+                      </button>
+                    </motion.div>
                   )}
                 </Question>
               )}

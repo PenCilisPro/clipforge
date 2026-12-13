@@ -59,6 +59,56 @@ router.patch("/api/me", requireAuth, async (req, res, next) => {
   }
 });
 
+// Keep in step with frontend/lib/onboarding.ts. Unknown values are dropped
+// rather than rejected, so a stale client never blocks someone's signup.
+const ONBOARDING_VALUES = {
+  role: ["podcaster", "youtuber", "streamer", "agency", "educator", "brand", "other"],
+  platforms: ["tiktok", "shorts", "instagram", "facebook"],
+  goal: ["grow", "time", "backlog", "clients"],
+  source: ["search", "tiktok", "youtube", "x", "friend", "ai", "other"],
+};
+const pick = (list) => z.string().nullish().transform((v) => (v && list.includes(v) ? v : null));
+
+const onboardingSchema = z.object({
+  status: z.enum(["complete", "skipped"]),
+  display_name: z.string().trim().max(60).nullish().transform((v) => v || null),
+  role: pick(ONBOARDING_VALUES.role),
+  goal: pick(ONBOARDING_VALUES.goal),
+  source: pick(ONBOARDING_VALUES.source),
+  platforms: z
+    .array(z.string())
+    .max(10)
+    .nullish()
+    .transform((v) => [...new Set((v ?? []).filter((p) => ONBOARDING_VALUES.platforms.includes(p)))]),
+});
+
+/** Save the post-signup welcome answers (web /welcome flow). */
+router.post("/api/me/onboarding", requireAuth, async (req, res, next) => {
+  try {
+    const body = onboardingSchema.parse(req.body ?? {});
+    const updates = {
+      onboarding_status: body.status,
+      onboarding: {
+        role: body.role,
+        platforms: body.platforms,
+        goal: body.goal,
+        source: body.source,
+        finished_at: new Date().toISOString(),
+        version: 1,
+      },
+    };
+    if (body.display_name) updates.display_name = body.display_name;
+    const { error } = await supabaseAdmin.from("profiles").update(updates).eq("id", req.user.id);
+    if (error) throw error;
+    res.json({ ok: true });
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      return res.status(400).json({ error: err.issues[0]?.message ?? "Invalid answers" });
+    }
+    next(err);
+  }
+});
+
 const deleteSchema = z.object({ confirm: z.literal("DELETE") });
 
 /**
