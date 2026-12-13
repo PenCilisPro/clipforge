@@ -86,6 +86,17 @@ export interface ShellUser {
 export interface ShellProfile {
   plan: string;
   creditsRemaining: number;
+  /** Still loading: show placeholders, not "0 credits / free". */
+  loading?: boolean;
+}
+
+function Pending({ className }: { className?: string }) {
+  return (
+    <span
+      aria-label="Loading"
+      className={`inline-block h-3 animate-pulse rounded bg-muted-foreground/20 ${className ?? "w-6"}`}
+    />
+  );
 }
 
 function Avatar({ user, size = 36 }: { user: ShellUser; size?: number }) {
@@ -157,11 +168,15 @@ function AccountCard({
                   <span className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
                     <span className="inline-flex items-center gap-1 tabular-nums">
                       <Zap className="h-3 w-3 text-primary" />
-                      {profile.creditsRemaining}
+                      {profile.loading ? <Pending /> : profile.creditsRemaining}
                     </span>
-                    <span className="rounded-md bg-muted px-1.5 py-px text-[11px] font-medium capitalize text-foreground">
-                      {profile.plan}
-                    </span>
+                    {profile.loading ? (
+                      <Pending className="w-9" />
+                    ) : (
+                      <span className="rounded-md bg-muted px-1.5 py-px text-[11px] font-medium capitalize text-foreground">
+                        {profile.plan}
+                      </span>
+                    )}
                   </span>
                 </span>
                 <ChevronsUpDown className="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -242,7 +257,8 @@ export function DashboardShell({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const isAdmin = isAdminEmail(user.email);
-  const isFree = (profile.plan || "free").toLowerCase() === "free";
+  // Unknown while loading: hide the Upgrade link rather than flash it at Pro users.
+  const isFree = !profile.loading && (profile.plan || "free").toLowerCase() === "free";
 
   const isActive = (href: string) =>
     href === "/dashboard" ? pathname === "/dashboard" : pathname.startsWith(href);
@@ -434,7 +450,9 @@ export function DashboardShell({
             >
               <Link href="/dashboard/billing">
                 <Zap className="h-4 w-4 text-primary-500" />
-                <span className="tabular-nums">{profile.creditsRemaining}</span>
+                <span className="tabular-nums">
+                  {profile.loading ? <Pending /> : profile.creditsRemaining}
+                </span>
               </Link>
             </Button>
             <Button asChild size="sm" className="hidden px-3 sm:inline-flex">

@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { supabaseAdmin } from "../lib/supabase.js";
-import { requireAuth } from "../middleware/auth.js";
+import { forgetUser, requireAuth } from "../middleware/auth.js";
 import { ensureMonthlyCredits } from "../lib/credits.js";
 import { env } from "../config/env.js";
 import { getAuth } from "firebase-admin/auth";
@@ -141,6 +141,8 @@ router.delete("/api/me", requireAuth, async (req, res, next) => {
       .catch((e) => {
         if (e?.code !== "auth/user-not-found") throw e;
       });
+    // Its still-unexpired token must not ride the auth cache afterwards.
+    forgetUser(userId);
     res.json({ ok: true });
   } catch (err) {
     if (err instanceof z.ZodError) {

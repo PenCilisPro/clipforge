@@ -41,6 +41,25 @@ function isNetworkError(err) {
 const AUTH_DEADLINE_MS = Number(process.env.AUTH_DEADLINE_MS) || 12000;
 const PROFILE_SYNC_DEADLINE_MS = Number(process.env.PROFILE_SYNC_DEADLINE_MS) || 8000;
 
+// Per-process caches (lost on restart, which only costs one slow request).
+// Revocation is rare, and the profile doc only needs ensuring once per user.
+const REVOCATION_TTL_MS = Number(process.env.REVOCATION_TTL_MS) || 5 * 60 * 1000;
+const PROFILE_SYNC_TTL_MS = Number(process.env.PROFILE_SYNC_TTL_MS) || 10 * 60 * 1000;
+const revocationCheckedAt = new Map();
+const profileSyncedAt = new Map();
+const CACHE_MAX_USERS = 50_000;
+
+function remember(map, uid) {
+  if (map.size >= CACHE_MAX_USERS) map.clear();
+  map.set(uid, Date.now());
+}
+
+/** Drop cached auth state, e.g. when an account is deleted or disabled. */
+export function forgetUser(uid) {
+  revocationCheckedAt.delete(uid);
+  profileSyncedAt.delete(uid);
+}
+
 function withTimeout(promise, ms, label) {
   let timer;
   const timeout = new Promise((_, reject) => {
@@ -61,54 +80,74 @@ export async function requireAuth(req, res, next) {
   }
 
   let decoded;
+  // Fast path: verify signature/expiry locally (Google's keys are cached
+  // in-process) and skip the live revocation round trip if this user passed
+  // one recently. A revoked session is therefore refused within
+  // REVOCATION_TTL_MS instead of instantly — the price of not paying a
+  // Google round trip on every single request.
   try {
-    decoded = await withTimeout(
-      getAuth().verifyIdToken(token, true),
+    const local = await withTimeout(
+      getAuth().verifyIdToken(token, false),
       AUTH_DEADLINE_MS,
-      "revocation check"
+      "token verify"
     );
-  } catch (err) {
-    // Google unreachable (container resolver outage, cold-boot key fetch
-    // failure, revocation lookup hanging, etc.): fall back to a local-only
-    // verification — signature + expiry + audience are still enforced, only
-    // the revocation lookup is skipped, loudly.
-    if (isNetworkError(err)) {
-      console.warn(
-        `[auth] revocation check unreachable (${err?.message ?? err}) — verifying without it`
+    const checkedAt = revocationCheckedAt.get(local.uid) ?? 0;
+    if (Date.now() - checkedAt < REVOCATION_TTL_MS) decoded = local;
+  } catch {
+    // fall through to the full check, which reports the real error
+  }
+
+  if (!decoded) {
+    try {
+      decoded = await withTimeout(
+        getAuth().verifyIdToken(token, true),
+        AUTH_DEADLINE_MS,
+        "revocation check"
       );
-      try {
-        // The fallback also touches the network on a cold container (first
-        // fetch of Google's public signing keys), so it gets the same cap.
-        decoded = await withTimeout(
-          getAuth().verifyIdToken(token, false),
-          AUTH_DEADLINE_MS,
-          "token verify"
+      remember(revocationCheckedAt, decoded.uid);
+    } catch (err) {
+      // Google unreachable (container resolver outage, cold-boot key fetch
+      // failure, revocation lookup hanging, etc.): fall back to a local-only
+      // verification — signature + expiry + audience are still enforced, only
+      // the revocation lookup is skipped, loudly.
+      if (isNetworkError(err)) {
+        console.warn(
+          `[auth] revocation check unreachable (${err?.message ?? err}) — verifying without it`
         );
-      } catch (err2) {
+        try {
+          // The fallback also touches the network on a cold container (first
+          // fetch of Google's public signing keys), so it gets the same cap.
+          decoded = await withTimeout(
+            getAuth().verifyIdToken(token, false),
+            AUTH_DEADLINE_MS,
+            "token verify"
+          );
+        } catch (err2) {
+          console.error(
+            "[auth] token verify failed:",
+            err2?.code ?? "no-code",
+            err2?.message ?? err2
+          );
+          return res
+            .status(401)
+            .json({ error: "Invalid or expired token", code: err2?.code ?? "auth/unknown" });
+        }
+      } else {
+        // Log the REAL reason. The old bare catch() turned 401 storms into
+        // ghosts: e.g. setCustomUserClaims (admin allowlist sync below)
+        // invalidates every ID token issued before it — the client keeps
+        // reusing its cached, not-yet-expired copy and gets auth/user-token-
+        // expired on every call until it refreshes. That looked identical to
+        // a revoked user from the logs: nothing.
         console.error(
           "[auth] token verify failed:",
-          err2?.code ?? "no-code",
-          err2?.message ?? err2
+          err?.code ?? "no-code",
+          err?.message ?? err
         );
         return res
           .status(401)
-          .json({ error: "Invalid or expired token", code: err2?.code ?? "auth/unknown" });
+          .json({ error: "Invalid or expired token", code: err?.code ?? "auth/unknown" });
       }
-    } else {
-      // Log the REAL reason. The old bare catch() turned 401 storms into
-      // ghosts: e.g. setCustomUserClaims (admin allowlist sync below)
-      // invalidates every ID token issued before it — the client keeps
-      // reusing its cached, not-yet-expired copy and gets auth/user-token-
-      // expired on every call until it refreshes. That looked identical to
-      // a revoked user from the logs: nothing.
-      console.error(
-        "[auth] token verify failed:",
-        err?.code ?? "no-code",
-        err?.message ?? err
-      );
-      return res
-        .status(401)
-        .json({ error: "Invalid or expired token", code: err?.code ?? "auth/unknown" });
     }
   }
 
@@ -121,7 +160,12 @@ export async function requireAuth(req, res, next) {
   // set below) and the next request re-runs the sync. Without this cap the
   // Firestore read here hung for whole minutes during renders — same failure
   // class as the revocation check above.
-  try {
+  //
+  // Once it has succeeded for a user it is skipped for PROFILE_SYNC_TTL_MS:
+  // the doc exists and the claims match, so re-reading them on every request
+  // only added a Firestore round trip to every API call.
+  const syncedAt = profileSyncedAt.get(uid) ?? 0;
+  if (Date.now() - syncedAt >= PROFILE_SYNC_TTL_MS) try {
     await withTimeout(
       (async () => {
         const ref = db().collection("profiles").doc(uid);
@@ -166,6 +210,7 @@ export async function requireAuth(req, res, next) {
         if (isAdmin && !PAID_PLANS.includes(snap.data()?.plan ?? "free")) {
           await ref.set({ plan: "pro" }, { merge: true });
         }
+        remember(profileSyncedAt, uid);
       })(),
       PROFILE_SYNC_DEADLINE_MS,
       "profile sync"
