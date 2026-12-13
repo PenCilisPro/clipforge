@@ -120,7 +120,7 @@ export default function ConnectionsPage() {
 
   return (
     <div className="mx-auto max-w-3xl">
-      <h1 className="text-2xl font-bold tracking-tight">Social Connections</h1>
+      <h1 className="text-2xl font-bold tracking-tight">Social accounts</h1>
       <p className="text-sm text-muted-foreground">
         Connect your accounts once to enable auto-publishing. Tokens are
         encrypted at rest.

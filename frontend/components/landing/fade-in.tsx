@@ -49,7 +49,7 @@ export function SectionHeading({
         <p className="text-sm font-semibold text-primary">{eyebrow}</p>
       )}
       <h2
-        className={`${eyebrow ? "mt-3 " : ""}${center ? "mx-auto " : ""}max-w-3xl text-[34px] font-bold leading-[1.08] tracking-[-0.03em] md:text-[48px]`}
+        className={`${eyebrow ? "mt-3 " : ""}${center ? "mx-auto " : ""}max-w-3xl text-balance text-[34px] font-bold leading-[1.08] tracking-[-0.03em] md:text-[48px]`}
       >
         {title}
       </h2>
