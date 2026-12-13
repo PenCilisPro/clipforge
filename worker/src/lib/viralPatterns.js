@@ -29,6 +29,12 @@
 
 const P = (id, name, cue, signal = null, where = "clip") => ({ id, name, cue, signal, where });
 
+// Numbers as speech-to-text writes them: digits ("40,000", "$500") or words
+// ("forty thousand"). "one" is left out on purpose — "one day" is not a
+// number reveal.
+const NUM = String.raw`(?:\d[\d,.]*|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)`;
+const re = (src) => new RegExp(src, "i");
+
 // Formats that work in every niche.
 const UNIVERSAL = [
   P("contrarian_open", "Contrarian opener",
@@ -42,7 +48,7 @@ const UNIVERSAL = [
     /\b(i lied|i cheated|i got fired|i was wrong|i failed|i quit|i'?ve never told|honestly i|i have to admit|confession|i regret|biggest mistake)\b/i, "hook"),
   P("number_reveal", "Specific number",
     "a concrete number, price, age or timeframe the viewer can't ignore ('$40k in 3 months')",
-    /(\$\s?\d|\b\d+\s?(k|grand|thousand|million|billion|percent|%|years?|months?|days?|hours?|pounds|lbs|kg)\b)/i),
+    re(String.raw`(\$\s?\d|\b${NUM}(\s(hundred|thousand|million|billion))?\s?(k|grand|thousand|million|billion|dollars|bucks|percent|%|years?|months?|weeks?|days?|hours?|pounds|lbs|kg)\b)`)),
   P("list_promise", "List promise",
     "promises a short countable list up front ('three things', 'the one rule') and delivers each item",
     /\b(three|3|two|2|four|4|five|5|the one|one (thing|rule|mistake|reason))\s+(things|rules|mistakes|reasons|signs|ways|steps|tips|habits|lessons|questions|thing|rule|mistake|reason|sign|way|step|tip|habit|lesson)\b/i, "hook"),
@@ -72,7 +78,7 @@ export const NICHES = {
     patterns: [
       P("revenue_reveal", "Revenue / result reveal",
         "states a concrete business result with numbers ('we went from 0 to $2M in 18 months')",
-        /(\$\s?\d|\b\d+\s?(k|million|billion|grand)\b|\b(revenue|profit|made|making|sold|raised)\b.*\b\d)/i),
+        re(String.raw`(\$\s?\d|\b${NUM}(\s(hundred|thousand))?\s?(k|thousand|million|billion|grand|dollars)\b|\b(revenue|profit|made|making|sold|raised)\b.*\b${NUM}\b)`)),
       P("costly_mistake", "Costly mistake",
         "founder explains a mistake that cost money, customers or the company — and the lesson",
         /\b(mistake|lost|cost (me|us)|almost (went bankrupt|died|lost)|bankrupt|went under|biggest regret|failed)\b/i),
@@ -88,7 +94,7 @@ export const NICHES = {
     patterns: [
       P("money_math", "Money math breakdown",
         "walks through a calculation the viewer can follow (salary, rent, compounding)",
-        /\b(\d+\s?(percent|%)|per (month|year)|a (month|year)|compound|after tax|that'?s \$?\d|times \d|divided by)\b/i),
+        re(String.raw`\b(${NUM}\s?(percent|%)|per (month|year)|a (month|year)|compound|after tax|that'?s \$?\d|times ${NUM}|divided by)\b`)),
       P("rich_vs_poor", "Rich vs poor comparison",
         "contrasts how wealthy and broke people treat the same money decision",
         /\b(rich people|poor people|wealthy|millionaires?|broke people|middle class)\b/i),
@@ -110,7 +116,7 @@ export const NICHES = {
         /\b(doing it wrong|most people (do|get)|common mistake|instead (do|try)|the right way|you should be)\b/i),
       P("transformation", "Transformation",
         "a concrete before/after: weight, strength or health change with a timeframe",
-        /\b(lost \d+|gained \d+|in \d+ (days|weeks|months)|before and after|went from \d+|used to (weigh|be))\b/i),
+        re(String.raw`\b(lost ${NUM}|gained ${NUM}|in ${NUM} (days|weeks|months)|before and after|went from ${NUM}|used to (weigh|be))\b`)),
     ],
   },
   self_improvement: {
