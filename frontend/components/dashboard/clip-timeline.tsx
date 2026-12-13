@@ -6,7 +6,7 @@
  * that keeps the canvas finite but feels endless while panning).
  */
 import { useCallback, useEffect, useRef } from "react";
-import { Film, Type, TextCursorInput } from "lucide-react";
+import { Film, RotateCcw, Type, TextCursorInput } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
@@ -53,6 +53,14 @@ interface ClipTimelineProps {
   onCaptionRetime?: (index: number, start: number, end: number) => void;
   /** Overlay block moved or stretched. Omit = click only. */
   onOverlayRetime?: (id: string, start: number, end: number) => void;
+  /** Double-click on a caption box (edit it in place). */
+  onCaptionDoubleClick?: (index: number) => void;
+  /** Split points inside the clip (clip-relative seconds). */
+  cutMarks?: number[];
+  /** Deleted sections the render skips (clip-relative seconds). */
+  removedRanges?: { start: number; end: number }[];
+  /** Restore button on a deleted section. */
+  onRestoreRange?: (range: { start: number; end: number }) => void;
 }
 
 type BlockMode = "move" | "start" | "end";
@@ -94,6 +102,10 @@ export function ClipTimeline({
   onRetimeStart,
   onCaptionRetime,
   onOverlayRetime,
+  onCaptionDoubleClick,
+  cutMarks = [],
+  removedRanges = [],
+  onRestoreRange,
 }: ClipTimelineProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<Drag | null>(null);
@@ -390,6 +402,7 @@ export function ClipTimeline({
                   key={i}
                   onPointerDown={drag("move")}
                   onClick={clickUnlessDragged(() => onCaptionSelect?.(i))}
+                  onDoubleClick={() => onCaptionDoubleClick?.(i)}
                   aria-label={`Edit caption: ${c.text}`}
                   aria-pressed={activeCaption === i}
                   className={cn(
@@ -453,6 +466,44 @@ export function ClipTimeline({
                 {formatTimecode(durationRef.current)}
               </span>
             </div>
+            {/* Deleted sections: hatched, skipped by preview and render */}
+            {removedRanges.map((r) => {
+              const left = (r.start / durationRef.current) * 100;
+              const w = ((r.end - r.start) / durationRef.current) * 100;
+              return (
+                <div
+                  key={`${r.start}-${r.end}`}
+                  className="absolute inset-y-0 flex items-center justify-center border-x border-white/40 bg-[#0e0e10]/85 [background-image:repeating-linear-gradient(135deg,rgba(255,255,255,0.07)_0_6px,transparent_6px_12px)]"
+                  style={{ left: `${left}%`, width: `${w}%` }}
+                  title={`Deleted · ${formatTimecode(r.start)} – ${formatTimecode(r.end)}`}
+                >
+                  {onRestoreRange && (
+                    <button
+                      type="button"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onRestoreRange(r);
+                      }}
+                      aria-label={`Restore deleted section ${formatTimecode(r.start)} – ${formatTimecode(r.end)}`}
+                      title="Restore this section"
+                      className="flex h-6 items-center gap-1 rounded-md bg-white/10 px-1.5 text-[11px] text-white transition-colors hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      <span className="hidden sm:inline">Restore</span>
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+            {/* Split points */}
+            {cutMarks.map((t) => (
+              <div
+                key={t}
+                className="pointer-events-none absolute inset-y-0 w-[2px] -translate-x-1/2 bg-primary"
+                style={{ left: `${(t / durationRef.current) * 100}%` }}
+              />
+            ))}
             {/* Trim handles — both edges stretch the clip */}
             <div
               className="absolute inset-y-0 left-0 flex w-3 cursor-ew-resize items-center justify-center bg-white"
