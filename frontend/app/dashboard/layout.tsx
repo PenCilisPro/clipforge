@@ -47,7 +47,21 @@ export default function DashboardLayout({
       } catch {
         profileData = null;
       }
-      if (!profileData) {
+      // New accounts that haven't answered the welcome questions go there
+      // first. Only an explicit "pending" counts: older accounts have no
+      // onboarding_status and must never be bounced.
+      let finishedLocally = false;
+      try {
+        finishedLocally = !!localStorage.getItem(`cf-onboarding-done:v1:${user.id}`);
+      } catch {}
+      if (profileData?.onboarding_status === "pending" && !finishedLocally) {
+        router.replace("/welcome");
+        return;
+      }
+      // A doc the client wrote before the backend seeded it (e.g. the
+      // signup's onboarding flag) has no plan/credits yet: ask the backend,
+      // which fills in the defaults on that same request.
+      if (!profileData || profileData.plan === undefined) {
         // Fall back to the backend (admin SDK), which reads the same profile
         // document bypassing security rules — covers rules races and docs
         // created server-side that the client SDK couldn't read yet.
@@ -55,7 +69,7 @@ export default function DashboardLayout({
           const { profile } = await apiFetch<{
             profile: Record<string, unknown>;
           }>("/api/me");
-          if (profile) profileData = profile;
+          if (profile) profileData = { ...(profileData ?? {}), ...profile };
         } catch {
           // backend unreachable — keep null and render the defaults
         }

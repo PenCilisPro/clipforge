@@ -8,6 +8,7 @@ import {
 } from "@/lib/firebase";
 import {
   GoogleAuthProvider,
+  getAdditionalUserInfo,
   signInWithPopup,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
@@ -384,8 +385,11 @@ function createClient() {
           return { data: { provider }, error: { message: `Unsupported provider: ${provider}` } };
         }
         try {
-          await signInWithPopup(auth, new GoogleAuthProvider());
-          return { data: { provider }, error: null };
+          const result = await signInWithPopup(auth, new GoogleAuthProvider());
+          // First Google sign-in creates the account: callers route these
+          // users into the welcome questions instead of the dashboard.
+          const isNewUser = getAdditionalUserInfo(result)?.isNewUser ?? false;
+          return { data: { provider, isNewUser }, error: null };
         } catch (e) {
           return {
             data: { provider },
