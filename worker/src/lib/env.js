@@ -47,7 +47,11 @@ export const env = {
 
   zaiApiKey: process.env.ZAI_API_KEY,
   zaiBaseUrl: process.env.ZAI_API_BASE_URL ?? "https://api.z.ai/api/paas/v4",
-  zaiModel: process.env.ZAI_MODEL ?? "glm-4.5-flash",
+  // GLM-4.7-Flash and GLM-4.5-Flash are both free on Z.ai; 4.7 is the newer
+  // one. If Z.ai rejects the model name, zai.js falls back to
+  // ZAI_FALLBACK_MODEL for the rest of the process (set it to "" to disable).
+  zaiModel: process.env.ZAI_MODEL ?? "glm-4.7-flash",
+  zaiFallbackModel: process.env.ZAI_FALLBACK_MODEL ?? "glm-4.5-flash",
   // Output budget per z.ai call. When max_tokens is unspecified, GLM's
   // default output cap truncates the multi-candidate JSON the clip
   // intelligence finder/judge stages return — parsing then fails on EVERY

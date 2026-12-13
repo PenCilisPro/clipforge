@@ -45,6 +45,12 @@ const RETRY_DELAYS_MS = String(process.env.ZAI_RETRY_DELAYS_MS ?? "2000,6000")
  *    tier rate-limits bursts (the finder runs windows 3 at a time) and a
  *    single 429 used to sink the whole analysis into the fallback.
  */
+// The model in use. Starts as ZAI_MODEL; switches once, for the life of the
+// process, to ZAI_FALLBACK_MODEL if Z.ai says the model doesn't exist (a bad
+// model name must not turn every video into placeholder clips).
+let activeModel = env.zaiModel;
+const MODEL_REJECTED_RE = /model|1211|not (found|exist)/i;
+
 export async function chatComplete(systemPrompt, userPrompt, { timeoutMs = 120_000, temperature = 0.4, maxTokens } = {}) {
   if (!env.zaiApiKey) {
     throw new Error("ZAI_API_KEY is not configured");
@@ -52,8 +58,9 @@ export async function chatComplete(systemPrompt, userPrompt, { timeoutMs = 120_0
   const maxTokensOut = Math.max(256, Number(maxTokens ?? env.zaiMaxTokens) || 8192);
 
   let lastError = null;
+  let switchedModel = false;
   for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
-    if (attempt > 0) {
+    if (attempt > 0 && !switchedModel) {
       console.warn(
         `[z.ai] transient failure (attempt ${attempt}/${RETRY_DELAYS_MS.length}) — retrying in ` +
           `${RETRY_DELAYS_MS[attempt - 1]}ms: ${String(lastError?.message ?? lastError).slice(0, 200)}`
@@ -68,7 +75,7 @@ export async function chatComplete(systemPrompt, userPrompt, { timeoutMs = 120_0
           Authorization: `Bearer ${env.zaiApiKey}`,
         },
         body: JSON.stringify({
-          model: env.zaiModel,
+          model: activeModel,
           temperature,
           max_tokens: maxTokensOut,
           messages: [
@@ -86,7 +93,24 @@ export async function chatComplete(systemPrompt, userPrompt, { timeoutMs = 120_0
       }
 
       const bodyText = (await res.text()).slice(0, 400);
-      lastError = new Error(`z.ai API failed (${res.status}, model ${env.zaiModel}): ${bodyText}`);
+      lastError = new Error(`z.ai API failed (${res.status}, model ${activeModel}): ${bodyText}`);
+      // Unknown model → switch to the fallback once and retry right away.
+      switchedModel = false;
+      if (
+        (res.status === 400 || res.status === 404) &&
+        MODEL_REJECTED_RE.test(bodyText) &&
+        env.zaiFallbackModel &&
+        activeModel !== env.zaiFallbackModel
+      ) {
+        console.error(
+          `[z.ai] model "${activeModel}" was rejected (${res.status}: ${bodyText.slice(0, 160)}) — ` +
+            `switching to fallback "${env.zaiFallbackModel}". Fix ZAI_MODEL to silence this.`
+        );
+        activeModel = env.zaiFallbackModel;
+        switchedModel = true;
+        attempt--;
+        continue;
+      }
       lastError.status = res.status;
       // 429 (rate limit) and 5xx (provider hiccup) fall through to a retry;
       // everything else is a config error that will repeat identically.
@@ -97,7 +121,7 @@ export async function chatComplete(systemPrompt, userPrompt, { timeoutMs = 120_0
         // 240 s timeouts would stall the analyze stage past its job
         // timeout). analyze.js's outer one-retry covers transient stalls.
         throw new Error(
-          `z.ai request timed out after ${Math.round(timeoutMs / 1000)}s (model ${env.zaiModel})`
+          `z.ai request timed out after ${Math.round(timeoutMs / 1000)}s (model ${activeModel})`
         );
       }
       if (err?.status) throw err; // non-retryable HTTP error, rethrown as-is
