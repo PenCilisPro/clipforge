@@ -27,10 +27,57 @@ service cloud.firestore {
       return signedIn() && request.auth.token.admin == true;
     }
 
+    // ---- profiles ---------------------------------------------------------
+    // Billing/entitlement fields (plan, credits_remaining, credits_refreshed_at,
+    // updated_at, ...) are written ONLY by the backend admin SDK, which
+    // bypasses these rules. Clients may touch nothing outside this allowlist.
+    function profileEditableKeys() {
+      return ['display_name', 'avatar_url', 'theme_preference',
+              'onboarding_status', 'onboarding'];
+    }
+
+    // Mirrors the zod schema on PATCH /api/me so the web's direct write path
+    // can't skip the validation the mobile path gets.
+    function validProfileFields(d, ks) {
+      return (!('display_name' in ks) ||
+                d.display_name == null ||
+                (d.display_name is string && d.display_name.size() <= 100))
+        && (!('avatar_url' in ks) ||
+                d.avatar_url == null ||
+                (d.avatar_url is string && d.avatar_url.size() <= 1000 &&
+                 d.avatar_url.matches('^https://[^\\s]+$')))
+        && (!('theme_preference' in ks) ||
+                d.theme_preference in ['light', 'dark', 'system'])
+        && (!('onboarding_status' in ks) ||
+                (d.onboarding_status is string && d.onboarding_status.size() <= 32))
+        && (!('onboarding' in ks) ||
+                (d.onboarding is map && d.onboarding.size() <= 20));
+    }
+
     // One doc per user, keyed by uid.
     match /profiles/{uid} {
-      allow get, list: if signedIn() && (request.auth.uid == uid || request.auth.token.admin == true);
-      allow create, update: if request.auth.uid == uid || request.auth.token.admin == true;
+      allow get, list: if signedIn() && (request.auth.uid == uid || isAdmin());
+
+      // Create is only reachable if the client beats the backend's
+      // ensure-profile in middleware/auth.js. Identity fields must match the
+      // token; no billing fields.
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(
+             profileEditableKeys().concat(['id', 'email', 'created_at']))
+        && (!('id' in request.resource.data) || request.resource.data.id == uid)
+        && (!('email' in request.resource.data) ||
+              request.resource.data.email == null ||
+              request.resource.data.email == request.auth.token.email)
+        && (!('created_at' in request.resource.data) ||
+              request.resource.data.created_at is string)
+        && validProfileFields(request.resource.data, request.resource.data.keys());
+
+      allow update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(profileEditableKeys())
+        && validProfileFields(request.resource.data,
+             request.resource.data.diff(resource.data).affectedKeys());
+
       allow delete: if false;
     }
 
