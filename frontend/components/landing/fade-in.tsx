@@ -44,7 +44,7 @@ export function SectionHeading({
   return (
     <FadeIn className={center ? `mx-auto max-w-3xl text-center ${className ?? ""}` : className}>
       <h2
-        className={`${center ? "mx-auto " : ""}max-w-3xl text-[34px] font-bold leading-[1.08] tracking-[-0.03em] md:text-[48px]`}
+        className={`${center ? "mx-auto " : ""}max-w-3xl text-balance text-[34px] font-bold leading-[1.08] tracking-[-0.03em] md:text-[48px]`}
       >
         {title}
       </h2>
