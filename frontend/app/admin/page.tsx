@@ -43,6 +43,7 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { StarRating } from "@/components/dashboard/star-rating";
+import { CreditStoreEditor } from "@/components/admin/credit-store-editor";
 
 interface AdminUser {
   id: string;
@@ -445,6 +446,7 @@ export default function AdminPage() {
             )}
           </TabsTrigger>
           <TabsTrigger value="pricing">Pricing</TabsTrigger>
+          <TabsTrigger value="credits">Credit packs</TabsTrigger>
           <TabsTrigger value="faq">FAQ</TabsTrigger>
           <TabsTrigger value="branding">Branding</TabsTrigger>
         </TabsList>
@@ -1030,6 +1032,10 @@ export default function AdminPage() {
             </div>
           )}
         </TabsContent>
+        <TabsContent value="credits" className="mt-4">
+          <CreditStoreEditor />
+        </TabsContent>
+
         <TabsContent value="faq" className="mt-4">
           {loading ? (
             <Skeleton className="h-48 w-full" />

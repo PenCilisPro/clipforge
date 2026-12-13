@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { BadgeCheck, Check, Zap } from "lucide-react";
+import { BadgeCheck, Check, PlusCircle, Zap } from "lucide-react";
 import { toast } from "sonner";
 
 import { apiFetch } from "@/lib/api";
@@ -126,6 +126,11 @@ export default function BillingPage() {
           <div className="ml-auto text-right">
             <p className="text-3xl font-extrabold tracking-tight">{credits}</p>
             <p className="text-xs text-muted-foreground">credits left</p>
+            <Button asChild size="sm" className="mt-2">
+              <Link href="/dashboard/billing/credits">
+                <PlusCircle className="h-4 w-4" /> Buy credits
+              </Link>
+            </Button>
           </div>
         </CardContent>
       </Card>
