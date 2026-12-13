@@ -76,6 +76,26 @@ const MOMENT_STYLES = [
   { key: "controversial", label: "Controversial", hint: "Hot takes that spark the comments", icon: Megaphone },
 ];
 
+// Content niches — kept in sync with NICHES in worker/src/lib/viralPatterns.js
+// and the backend whitelist (backend/src/routes/projects.js). "auto" lets the
+// worker detect the niche from the transcript.
+const NICHES = [
+  { value: "auto", label: "Detect automatically" },
+  { value: "podcast", label: "Podcast / interview" },
+  { value: "business", label: "Business / entrepreneurship" },
+  { value: "finance", label: "Personal finance / investing" },
+  { value: "fitness", label: "Fitness / health" },
+  { value: "self_improvement", label: "Self-improvement / mindset" },
+  { value: "relationships", label: "Relationships / dating" },
+  { value: "comedy", label: "Comedy / entertainment" },
+  { value: "true_crime", label: "True crime / storytime" },
+  { value: "tech", label: "Tech / AI" },
+  { value: "education", label: "Education / science / history" },
+  { value: "gaming", label: "Gaming / streaming" },
+  { value: "faith", label: "Faith / sermon" },
+  { value: "food", label: "Food / cooking" },
+];
+
 interface MusicTrack {
   id: string;
   name: string;
@@ -119,6 +139,7 @@ function NewProjectForm() {
   const [clipLength, setClipLength] = useState("ai_optimized");
   // Style of the project — the moment vibes the AI should scout for.
   const [stylePrefs, setStylePrefs] = useState<string[]>([]);
+  const [niche, setNiche] = useState("auto");
   const [brollEnabled, setBrollEnabled] = useState(true);
   const [plan, setPlan] = useState<string>("free");
   const [isAdmin, setIsAdmin] = useState(false);
@@ -236,6 +257,7 @@ function NewProjectForm() {
         clip_count_tier: clipCountTier,
         clip_length_pref: clipLength,
         style_prefs: stylePrefs,
+        niche,
         broll_enabled: brollEnabled,
         ...captionStyle,
         ...musicFields(),
@@ -581,6 +603,32 @@ function NewProjectForm() {
               </SelectTrigger>
               <SelectContent>
                 {CLIP_LENGTHS.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base">Niche</CardTitle>
+            <CardDescription>
+              Each niche has its own short-form formats (money math for
+              finance, myth busts for fitness, red flags for dating). The AI
+              looks for moments that fit them. Leave it on automatic unless it
+              guesses wrong.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Select value={niche} onValueChange={setNiche}>
+              <SelectTrigger className="w-full sm:w-64" aria-label="Niche">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {NICHES.map((option) => (
                   <SelectItem key={option.value} value={option.value}>
                     {option.label}
                   </SelectItem>

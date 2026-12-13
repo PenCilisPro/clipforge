@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { chatComplete } from "./zai.js";
+import { detectNiche, nicheProfile, patternsForPrompt, verifyPatterns } from "./viralPatterns.js";
 
 /**
  * Clip Intelligence v3.0 — full recode around the two-stage
@@ -91,8 +92,13 @@ export const CONFIG = {
   TITLE_MAX_WORDS: 8,             // [A] titles under 8 words
   HOOK_CAPTION_MIN_WORDS: 3,      // [A] on-screen hook captions 3-7 words
   HOOK_CAPTION_MAX_WORDS: 7,
-  PATTERN_BONUS: 0.5,             // per matched engagement pattern
-  PATTERN_BONUS_CAP: 1.0,
+  // Niche/viral format matches (viralPatterns.js). A code-verified match is
+  // worth more than one only the judge vouches for. Ranking only: the bonus
+  // is subtracted again before the publish threshold, so a format match can
+  // reorder good clips but never ship a weak one.
+  PATTERN_BONUS: 0.4,             // per code-verified pattern
+  PATTERN_BONUS_TRUSTED: 0.2,     // per judge-only pattern (no code signal)
+  PATTERN_BONUS_CAP: 0.8,
   DURATION_SLACK: 1.0,            // tolerance on MIN/MAX since cuts land on sentence edges
   AUTO_TRIM_LEADING_FILLER: true, // trim leading filler even if the model forgot to
   MAX_LEADING_TRIM: 4,
@@ -262,22 +268,6 @@ const GASP_RE = /\b(\[gasp\]|\[gasps\]|oh my god|omg|no way|what the)\b/i;
 // Energy markers: exclamations, shouty caps, hype interjections.
 const HYPE_RE = /\b(whoa|woah|wow|insane|crazy|unbelievable|no way|let'?s go|lets go|oh my god|omg|holy|damn|dang|what!|no!)\b/i;
 const TRAIL_OFF_RE = /(\.\.\.|…)\s*$/;
-// Genre markers for the rubric switch — [A] "a podcast, a lecture, gaming,
-// and a sermon need different rubrics".
-const GENRE_LEX = {
-  gaming: /\b(gameplay|level up|boss fight|respawn|loadout|fps|ranked|no scope|clutch|speedrun|controller|aimbot|spawn|lobby|raid|guild|hp|mana|xp)\b/i,
-  lecture: /\b(today we|in this lecture|the theorem|the formula|by definition|for example|chapter|slide|concept of|let'?s define|note that|proof of)\b/i,
-  sermon: /\b(scripture|the verse|praise|blessed|the lord|gospel|psalm|amen|testimony|faith in|church)\b/i,
-  interview: /\b(the guest|our guest|asked (him|her)|my question|follow[- ]up|on the show|joined (us|me)|back on the show)\b/i,
-};
-const GENRE_NOTES = {
-  gaming: "Gaming content: mid-action starts are valid hooks; clarity means a stranger can follow the game state from the words alone; the payoff is the win, the fail or the comeback.",
-  lecture: "Lecture/educational content: the payoff is the insight or the corrected misconception; cut application prompts and homework talk; a concrete number or named concept is the hook.",
-  sermon: "Sermon/faith content: vulnerability and testimony lead; avoid doctrine stretches with no story; the payoff is the turn, the lesson or the resolution.",
-  interview: "Interview/podcast content: alternate-speaker exchanges make strong standoff hooks; keep the question AND the answer; sponsor reads are hard rejects.",
-  generic: "General talking content: judge by the standard rubric.",
-};
-
 // =====================================================================
 // Segmentation
 // =====================================================================
@@ -452,19 +442,6 @@ function computeEmotionTags(sentences, audioSignals = null) {
   return tags;
 }
 
-/** [A] "Detect the type first, then load the matching prompt variant." */
-function detectGenre(sentences) {
-  const text = sentences.map((s) => s.text).join(" ").slice(0, 40_000);
-  let best = "generic";
-  let bestCount = 0;
-  for (const [genre, re] of Object.entries(GENRE_LEX)) {
-    const m = text.match(new RegExp(re.source, "gi"));
-    const count = m ? m.length : 0;
-    if (count > bestCount) { best = genre; bestCount = count; }
-  }
-  return { genre: best, markers: bestCount };
-}
-
 // =====================================================================
 // Prompt + request builders
 // =====================================================================
@@ -516,6 +493,8 @@ Reject from your proposals: intros, outros, sponsor reads, small talk, rambling,
 
 EMOTION TAGS: lines carry computed audio signals — [pause 2.1s], [rate:FAST], [energy:HIGH], [laughter], [applause], [gasp]. Use them as strong evidence of emotional moments, but only count a moment if the words also make sense on their own. Do not label a moment emotional just because it is loud. Include the 5-10 seconds of buildup BEFORE an emotional peak so the peak lands — a clip that is only a peak with no setup feels random.
 
+NICHE FORMATS: {{NICHE_NOTE}} The request's niche_formats lists the short-form formats that carry this niche on TikTok, Reels and Shorts. Actively look for moments that fit one, but a moment that fits no format can still be a clip.
+
 HOOK LINES: hook_candidates (when present) lists sentence IDs whose text already carries question, curiosity-gap, stakes or concrete structure. Weigh starting candidates on or one short sentence before these lines.
 
 You must propose between {{FINDER_MIN}} and {{FINDER_MAX}} candidates IF the window has that many usable moments. If the window has fewer, propose what exists. If nothing in the window is good, return an empty array. Do not force clips.
@@ -529,11 +508,13 @@ Return ONLY this JSON:
   "summary": "one line — what the clip is about",
   "hook": "the EXACT opening sentence, copied verbatim from the transcript",
   "why": "one sentence — why a mid-scroll stranger stops",
+  "format": "the niche_formats id this moment fits, or null",
   "hashtags": ["3 lowercase topical tags, no #"]
 }]}`;
 
-function buildFinderRequest({ sentences, tagMap, bounds, chunkMeta }) {
+function buildFinderRequest({ sentences, tagMap, bounds, chunkMeta, patterns = [] }) {
   const req = { mode: "find", ...chunkMeta };
+  if (patterns.length) req.niche_formats = patternsForPrompt(patterns);
   const hints = hookHints(sentences);
   if (hints.length) {
     req.hook_candidates = {
@@ -589,6 +570,7 @@ function parseFinderResponse(content, sentences) {
       summary: String(raw?.summary ?? "").trim().slice(0, 300) || s0.text.slice(0, 120),
       hook,
       why: String(raw?.why ?? "").trim().slice(0, 300),
+      format: raw?.format ? String(raw.format).trim().slice(0, 60) : null,
       hashtags: sanitizeHashtags(raw?.hashtags),
     });
   }
@@ -625,8 +607,9 @@ ALSO RETURN for each candidate:
 - same_idea: a short group label when TWO OR MORE candidates cover the same point (e.g. "taco-price-2024"); null otherwise. Code keeps only the best of each group.
 - titles: EXACTLY 5 title options, each under 8 words, in these styles in order: curiosity gap, bold claim, question, number or list, emotional. Never invent facts, names or numbers not in the candidate's transcript. Never reveal the payoff. The clip must deliver whatever the title promises.
 - hook_captions: EXACTLY 3 on-screen captions for the first 3 seconds, each 3-7 words. Each must create curiosity or a feeling, must be true to the clip, and must not give away the payoff.
+- matched_patterns: ids from engagement_patterns that this clip CLEARLY executes (0-3). A format the clip only gestures at does not count. Hook formats must happen in the first 3 seconds. Code re-checks every claim against the transcript, and a false claim is ignored.
 
-GENRE RUBRIC: {{GENRE_NOTE}}
+NICHE RUBRIC: {{NICHE_NOTE}}
 
 {{STYLE_NOTE}}
 
@@ -646,10 +629,11 @@ Return ONLY this JSON:
   "payoff_id": "S24", "needs_context": false, "same_idea": null,
   "titles": ["five", "options", "each", "under 8 words", "total"],
   "hook_captions": ["3-7 words", "3-7 words", "3-7 words"],
+  "matched_patterns": [],
   "unfixable": false
 }]}`;
 
-function buildJudgeRequest({ candidates, sentences, tagMap, genre, creatorProfile, patterns, styles = [] }) {
+function buildJudgeRequest({ candidates, sentences, tagMap, niche, creatorProfile, patterns, styles = [] }) {
   const byIdx = new Map(sentences.map((s) => [s.idx, s]));
   const items = candidates.map((c, i) => {
     // Context: two sentences on each side, so the judge can judge context
@@ -670,18 +654,19 @@ function buildJudgeRequest({ candidates, sentences, tagMap, genre, creatorProfil
       summary: c.summary,
       proposed_hook: c.hook,
       why: c.why,
+      ...(c.format ? { finder_format: c.format } : {}),
       transcript_context: context,
     };
   });
   const req = {
     mode: "judge",
-    genre: genre.genre,
+    niche: niche?.label ?? "General talking",
     candidate_count: items.length,
     note: "Score every candidate. Be harsh — a 7 means you would post it. Reasoning first, then scores.",
     candidates: items,
   };
   if (creatorProfile) req.creator_profile = creatorProfile;
-  if (patterns.length) req.engagement_patterns = patterns;
+  if (patterns.length) req.engagement_patterns = patternsForPrompt(patterns);
   if (Array.isArray(styles) && styles.length) {
     req.style_preferences = styles.map((k) => MOMENT_STYLES[k]?.label ?? k);
   }
@@ -734,6 +719,10 @@ function parseJudgeResponse(content) {
       same_idea: r?.same_idea ? String(r.same_idea).trim().toLowerCase().slice(0, 60) : null,
       titles,
       hook_captions: hookCaptions,
+      matched_patterns: (Array.isArray(r?.matched_patterns) ? r.matched_patterns : [])
+        .map((x) => String(x ?? "").trim())
+        .filter(Boolean)
+        .slice(0, 3),
       unfixable: r?.unfixable === true,
     });
   }
@@ -1519,9 +1508,15 @@ function evaluateCandidate(raw, ctx) {
     WEIGHTS.payoff * scores.payoff +
     WEIGHTS.share * scores.share;
   const penaltySum = Object.values(penalties).reduce((a, b) => a + b, 0);
-  const matchedPatterns = [...new Set((Array.isArray(raw.matched_patterns) ? raw.matched_patterns : []).map(String))]
-    .filter((id) => ctx.patternIds.has(id));
-  const bonus = Math.min(CONFIG.PATTERN_BONUS_CAP, CONFIG.PATTERN_BONUS * matchedPatterns.length);
+  const patternCheck = verifyPatterns(raw.matched_patterns, ctx.patterns ?? [], {
+    clipText: plan.keptWords.map((w) => w.word).join(" "),
+    hookText,
+  });
+  const matchedPatterns = patternCheck.matched;
+  const bonus = round2(Math.min(
+    CONFIG.PATTERN_BONUS_CAP,
+    CONFIG.PATTERN_BONUS * patternCheck.verified.length + CONFIG.PATTERN_BONUS_TRUSTED * patternCheck.trusted.length
+  ));
   // Creator style preferences: a small, capped nudge toward the requested
   // moment styles — the prompts carry the intent, this only breaks ranking
   // ties toward what the user actually asked for.
@@ -1596,6 +1591,7 @@ function evaluateCandidate(raw, ctx) {
       title: title.slice(0, 120),
       hook: spokenHook,
       total,
+      pattern_bonus: bonus,
       reason: String(raw.reason ?? "").slice(0, 500) || `${clipType}: strongest dimension ${strongest}.`,
       hashtags: sanitizeHashtags(raw.hashtags),
       segments: plan.segments,
@@ -1603,7 +1599,7 @@ function evaluateCandidate(raw, ctx) {
       edited_words: plan.keptWords,
       hard_fails: hardFails, // non-empty only in score/report mode
       intel_json: {
-        version: "v3.0",
+        version: "v3.2",
         start_id: s0.id,
         end_id: s1.id,
         payoff_id: payoff.id,
@@ -1641,6 +1637,8 @@ function evaluateCandidate(raw, ctx) {
           bonus: round2(styleBonus),
         },
         matched_patterns: matchedPatterns,
+        pattern_check: { verified: patternCheck.verified, trusted: patternCheck.trusted, rejected: patternCheck.rejected },
+        niche: ctx.niche?.key ?? null,
         total,
         checks: {
           duration: round2(duration),
@@ -1914,7 +1912,7 @@ function buildScoutRequest({ clip, sentences, board, headroomSec, creatorProfile
     },
   };
   if (creatorProfile) req.creator_profile = creatorProfile;
-  if (patterns.length) req.engagement_patterns = patterns;
+  if (patterns.length) req.engagement_patterns = patternsForPrompt(patterns);
   if (Array.isArray(styles) && styles.length) {
     req.style_preferences = {
       note: "the creator asked for these moment styles — prefer board entries and merges that deliver them",
@@ -2225,10 +2223,18 @@ async function mapLimit(items, limit, fn) {
   return results;
 }
 
-function prepare({ transcriptJson, clipLengthPref, creatorProfile, engagementPatterns, stylePrefs }) {
+function prepare({ transcriptJson, clipLengthPref, creatorProfile, engagementPatterns, stylePrefs, niche: nicheOverride = null }) {
   const { sentences, words, punctuated } = segmentSentences(transcriptJson?.words ?? []);
   if (sentences.length === 0) throw new Error("no transcript words to analyze");
-  const patterns = (Array.isArray(engagementPatterns) ? engagementPatterns : []).filter((p) => p?.id);
+  // Niche formats first, then any caller-supplied patterns (judge-trusted:
+  // they carry no code signal). Ids are de-duplicated, niche wins.
+  const nicheDetect = detectNiche(sentences, nicheOverride);
+  const niche = nicheProfile(nicheDetect);
+  const callerPatterns = (Array.isArray(engagementPatterns) ? engagementPatterns : [])
+    .filter((p) => p?.id)
+    .map((p) => ({ id: String(p.id), name: String(p.name ?? p.id), cue: String(p.cue ?? p.description ?? p.name ?? p.id), signal: null, where: "clip" }));
+  const nicheIds = new Set(niche.patterns.map((p) => p.id));
+  const patterns = [...niche.patterns, ...callerPatterns.filter((p) => !nicheIds.has(p.id))];
   const styles = normalizeStylePrefs(stylePrefs);
   return {
     sentences,
@@ -2240,6 +2246,9 @@ function prepare({ transcriptJson, clipLengthPref, creatorProfile, engagementPat
       bounds: LENGTH_BOUNDS[clipLengthPref] ?? LENGTH_BOUNDS.ai_optimized,
       hasProfile: Boolean(creatorProfile && Object.keys(creatorProfile).length),
       patternIds: new Set(patterns.map((p) => String(p.id))),
+      patterns,
+      niche,
+      nicheDetect,
       stylePrefs: styles,
       styleSets: {
         types: new Set(styles.flatMap((k) => MOMENT_STYLES[k].types)),
@@ -2269,8 +2278,9 @@ export async function detectViralClips({
   audioSignals = null,
   onDiagnostics = null,
   stylePrefs = [],
+  niche: nicheOverride = null,
 }) {
-  const { sentences, words, shared, patterns } = prepare({ transcriptJson, clipLengthPref, creatorProfile, engagementPatterns, stylePrefs });
+  const { sentences, words, shared, patterns } = prepare({ transcriptJson, clipLengthPref, creatorProfile, engagementPatterns, stylePrefs, niche: nicheOverride });
   const duration = Number(durationSeconds) > 0 ? Number(durationSeconds) : words[words.length - 1].end;
   const target = Math.max(1, Math.floor(Number(maxClips) || 5));
 
@@ -2278,7 +2288,7 @@ export async function detectViralClips({
     sentences,
     audioSignals ?? audioSignalsFromEnvelope(sentences, transcriptJson?.audio_envelope)
   );
-  const genre = detectGenre(sentences);
+  const niche = shared.niche;
 
   const styleNoteText = styleNote(shared.stylePrefs);
   const finderPrompt = FINDER_SYSTEM_PROMPT
@@ -2286,16 +2296,23 @@ export async function detectViralClips({
     .replaceAll("{{MAX_DURATION}}", String(shared.bounds.max))
     .replaceAll("{{FINDER_MIN}}", String(CONFIG.FINDER_MIN_PER_CHUNK))
     .replaceAll("{{FINDER_MAX}}", String(CONFIG.FINDER_MAX_PER_CHUNK))
+    .replaceAll("{{NICHE_NOTE}}", niche.note)
     .replaceAll("{{STYLE_NOTE}}", styleNoteText);
   const judgePrompt = JUDGE_SYSTEM_PROMPT
-    .replaceAll("{{GENRE_NOTE}}", GENRE_NOTES[genre.genre] ?? GENRE_NOTES.generic)
+    .replaceAll("{{NICHE_NOTE}}", niche.note)
     .replaceAll("{{STYLE_NOTE}}", styleNoteText);
 
   const chunks = chunkSentences(sentences, duration);
   const diagnostics = {
-    version: "v3.0",
-    genre: genre.genre,
-    genre_markers: genre.markers,
+    version: "v3.2",
+    genre: niche.key,
+    niche: {
+      primary: niche.key,
+      secondary: niche.secondary,
+      forced: shared.nicheDetect.forced,
+      scores: shared.nicheDetect.scores,
+      patterns: patterns.map((p) => p.id),
+    },
     finderDropped: [],
     finderErrors: [],
     candidatesFound: 0,
@@ -2315,7 +2332,7 @@ export async function detectViralClips({
       ? { window: { from_sec: Math.round(chunk.from), to_sec: Math.round(chunk.to), video_duration_sec: Math.round(duration), note: "Sentence IDs and timestamps are absolute across the full video." } }
       : { window: { video_duration_sec: Math.round(duration) } };
     try {
-      const userPrompt = buildFinderRequest({ sentences: chunk.sentences, tagMap, bounds: shared.bounds, chunkMeta });
+      const userPrompt = buildFinderRequest({ sentences: chunk.sentences, tagMap, bounds: shared.bounds, chunkMeta, patterns });
       const content = await chatComplete(finderPrompt, userPrompt, {
         timeoutMs: CONFIG.MODEL_TIMEOUT_MS,
         temperature: CONFIG.MODEL_TEMPERATURE,
@@ -2342,7 +2359,7 @@ export async function detectViralClips({
   for (let i = 0; i < candidates.length; i += CONFIG.JUDGE_BATCH_MAX) {
     const batch = candidates.slice(i, i + CONFIG.JUDGE_BATCH_MAX);
     try {
-      const userPrompt = buildJudgeRequest({ candidates: batch, sentences, tagMap, genre, creatorProfile, patterns, styles: shared.stylePrefs });
+      const userPrompt = buildJudgeRequest({ candidates: batch, sentences, tagMap, niche, creatorProfile, patterns, styles: shared.stylePrefs });
       const content = await chatComplete(judgePrompt, userPrompt, {
         timeoutMs: CONFIG.MODEL_TIMEOUT_MS,
         temperature: CONFIG.MODEL_TEMPERATURE,
@@ -2383,6 +2400,7 @@ export async function detectViralClips({
       emotion_intensity: judged.emotion_intensity,
       needs_context: judged.needs_context,
       same_idea: judged.same_idea,
+      matched_patterns: judged.matched_patterns,
       unfixable: judged.unfixable,
       judge_reasoning: judged.reasoning,
       reason: [c.why, judged.reasoning].filter(Boolean).join(" — "),
@@ -2516,9 +2534,11 @@ export async function detectViralClips({
   // [A] "a clip with a hook score under 6 cannot rank in the top picks,
   // regardless of its other scores." The gate already rejects those; the
   // partition below is the defensive second half of the rule.
-  const above = passing.filter((c) => c.total >= CONFIG.THRESHOLD);
+  // Pattern bonus is ranking-only — gate on the total without it.
+  const gateTotal = (c) => c.total - (c.pattern_bonus ?? 0);
+  const above = passing.filter((c) => gateTotal(c) >= CONFIG.THRESHOLD);
   for (const c of passing) {
-    if (c.total < CONFIG.THRESHOLD) {
+    if (gateTotal(c) < CONFIG.THRESHOLD) {
       diagnostics.belowThreshold.push({ start_id: c.start_id, end_id: c.end_id, total: c.total, clip_type: c.clip_type });
     }
   }
@@ -2614,8 +2634,9 @@ export async function scoreKnownClip({
   engagementPatterns = [],
   audioSignals = null,
   stylePrefs = [],
+  niche: nicheOverride = null,
 }) {
-  const { sentences, words, shared, patterns } = prepare({ transcriptJson, clipLengthPref, creatorProfile, engagementPatterns, stylePrefs });
+  const { sentences, words, shared, patterns } = prepare({ transcriptJson, clipLengthPref, creatorProfile, engagementPatterns, stylePrefs, niche: nicheOverride });
   const s0 = sentences[parseId(startId) - 1];
   const s1 = sentences[parseId(endId) - 1];
   if (!s0 || !s1 || s0.idx > s1.idx) throw new Error(`invalid clip range ${startId}-${endId}`);
@@ -2624,9 +2645,9 @@ export async function scoreKnownClip({
     sentences,
     audioSignals ?? audioSignalsFromEnvelope(sentences, transcriptJson?.audio_envelope)
   );
-  const genre = detectGenre(sentences);
+  const niche = shared.niche;
   const judgePrompt = JUDGE_SYSTEM_PROMPT
-    .replaceAll("{{GENRE_NOTE}}", GENRE_NOTES[genre.genre] ?? GENRE_NOTES.generic)
+    .replaceAll("{{NICHE_NOTE}}", niche.note)
     .replaceAll("{{STYLE_NOTE}}", styleNote(shared.stylePrefs));
 
   const windowSentences = sentences.filter((s) => s.end >= s0.start - 60 && s.start <= s1.end + 30);
@@ -2639,7 +2660,7 @@ export async function scoreKnownClip({
     hook: s0.text,
     why: "",
   };
-  const userPrompt = buildJudgeRequest({ candidates: [candidate], sentences: windowSentences, tagMap, genre, creatorProfile, patterns, styles: shared.stylePrefs });
+  const userPrompt = buildJudgeRequest({ candidates: [candidate], sentences: windowSentences, tagMap, niche, creatorProfile, patterns, styles: shared.stylePrefs });
 
   const content = await chatComplete(judgePrompt, userPrompt, {
     timeoutMs: CONFIG.MODEL_TIMEOUT_MS,
@@ -2668,13 +2689,14 @@ export async function scoreKnownClip({
       emotion_intensity: judged.emotion_intensity,
       needs_context: judged.needs_context,
       same_idea: judged.same_idea,
+      matched_patterns: judged.matched_patterns,
       reason: judged.reasoning,
       hashtags: [],
     },
     ctx
   );
   if (!res.ok) return { scored: false, rejected: [res.rejection] };
-  return { scored: true, passes_threshold: res.clip.total >= CONFIG.THRESHOLD, ...res.clip };
+  return { scored: true, passes_threshold: res.clip.total - (res.clip.pattern_bonus ?? 0) >= CONFIG.THRESHOLD, ...res.clip };
 }
 
 export {
@@ -2692,7 +2714,6 @@ export {
   scoutClip as _scoutClip,
   hookGateRescue as _hookGateRescue,
   computeEmotionTags as _computeEmotionTags,
-  detectGenre as _detectGenre,
   buildFinderRequest as _buildFinderRequest,
   parseFinderResponse as _parseFinderResponse,
   buildJudgeRequest as _buildJudgeRequest,

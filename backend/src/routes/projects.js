@@ -30,6 +30,11 @@ const CLIP_COUNT_TIERS = ["1-5", "6-10", "11-15"];
 const MOMENT_STYLES = [
   "funny", "wholesome", "sad", "hype", "inspiring", "dramatic", "informative", "controversial",
 ];
+// Content niches — kept in sync with NICHES in worker/src/lib/viralPatterns.js.
+const NICHES = [
+  "auto", "podcast", "business", "finance", "fitness", "self_improvement", "relationships",
+  "comedy", "true_crime", "tech", "education", "gaming", "faith", "food",
+];
 const MUSIC_MOODS = [
   "upbeat", "chill", "dramatic", "corporate", "energetic", "happy", "epic", "background",
 ];
@@ -86,6 +91,7 @@ const createSchema = z
     // Style of the project — the moment vibes the AI should scout for
     // (wholesome, funny, sad, ...). Max 4; unknown keys rejected.
     style_prefs: z.array(z.enum(MOMENT_STYLES)).max(4).default([]),
+    niche: z.enum(NICHES).default("auto"),
     broll_enabled: z.boolean().default(true),
     music_url: z
       .string()
@@ -201,6 +207,7 @@ router.post("/api/projects", requireAuth, async (req, res, next) => {
         clip_length_pref: body.clip_length_pref,
         clip_count_tier: body.clip_count_tier,
         style_prefs: body.style_prefs ?? [],
+        niche: body.niche ?? "auto",
         broll_enabled: body.broll_enabled,
         music_url: body.music_url ?? null,
         music_title: body.music_title ?? null,

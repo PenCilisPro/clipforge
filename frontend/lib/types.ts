@@ -34,6 +34,7 @@ export interface Project {
   clip_length_pref?: string;
   /** Moment styles the AI scouts for (max 4; see MOMENT_STYLES in the worker). */
   style_prefs?: string[];
+  niche?: string;
   broll_enabled?: boolean;
   music_url?: string | null;
   music_storage_path?: string | null;

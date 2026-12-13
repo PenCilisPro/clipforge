@@ -26,7 +26,7 @@ export async function processAnalyze(job) {
       .from("projects")
       .select(
         `id, transcript_json, duration_seconds, clip_length_pref, clip_count_tier,
-         style_prefs,
+         style_prefs, niche,
          caption_style, caption_font, caption_color, caption_stroke,
          caption_stroke_color, caption_stroke_size, caption_shadow,
          caption_shadow_color, caption_shadow_size, video_fit, video_background_blur`
@@ -77,6 +77,7 @@ export async function processAnalyze(job) {
         maxClips: CLIP_COUNT_MAX[project.clip_count_tier] ?? env.maxClips,
         clipLengthPref,
         stylePrefs: project.style_prefs ?? [],
+          niche: project.niche && project.niche !== "auto" ? project.niche : null,
       });
     } catch (err) {
       // One retry — long-transcript calls occasionally time out or return
@@ -89,6 +90,7 @@ export async function processAnalyze(job) {
           maxClips: CLIP_COUNT_MAX[project.clip_count_tier] ?? env.maxClips,
           clipLengthPref,
           stylePrefs: project.style_prefs ?? [],
+          niche: project.niche && project.niche !== "auto" ? project.niche : null,
         });
       } catch (retryErr) {
         // AI selection is an enhancement, not a hard dependency — a missing,
