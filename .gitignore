@@ -42,3 +42,24 @@ __pycache__/
 
 # Per-developer Claude Code settings (hooks, permissions)
 .claude/settings.local.json
+
+# Stray files from Windows shell typos and one-off debugging at the repo root
+/(
+/{
+/git
+/main
+/findstr
+/tatus
+/endTime)
+/scrub(t
+/trim(s
+/files.txt
+/contact.jpg
+/frame-*.jpg
+/gen_probe*.mjs
+/*.mp4
+*.key
+
+# Render probe outputs (the scripts in probe/ stay tracked)
+probe/*.mp4
+probe/*.json
