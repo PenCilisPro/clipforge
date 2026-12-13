@@ -1,16 +1,17 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Loader2 } from "lucide-react";
+import { motion, useAnimationControls, useReducedMotion } from "framer-motion";
+import { Check, Eye, EyeOff, Loader2 } from "lucide-react";
 
+import { AuthShowcase } from "@/components/auth/auth-showcase";
 import { Logo } from "@/components/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
+import { authErrorMessage } from "@/lib/onboarding";
 import { createClient } from "@/lib/supabase/client";
 
 function GoogleIcon() {
@@ -44,29 +45,67 @@ const PASSWORD_AUTOCOMPLETE_HINT = {
   login: "current-password",
 } as const;
 
+const EASE = [0.22, 1, 0.36, 1] as const;
+
+/** Pill button in the page's ink color: black on light, white on dark. */
+const pill =
+  "inline-flex h-11 w-full items-center justify-center gap-2 rounded-full text-sm font-medium transition-[background-color,border-color,transform,box-shadow] duration-200 active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ring-offset-background disabled:pointer-events-none disabled:opacity-50";
+
+const field =
+  "h-11 w-full rounded-xl border border-input bg-card px-3.5 text-[15px] shadow-[0_1px_2px_rgba(0,0,0,0.04)] outline-none transition-[border-color,box-shadow] duration-200 placeholder:text-muted-foreground/70 hover:border-foreground/25 focus:border-foreground/60 focus:ring-4 focus:ring-foreground/[0.06] aria-[invalid=true]:border-destructive";
+
+/** Marks a new account so the dashboard sends it through /welcome. */
+async function markOnboardingPending() {
+  try {
+    const supabase = createClient();
+    const { data } = await supabase.auth.getUser();
+    if (!data.user) return;
+    await supabase
+      .from("profiles")
+      .update({ onboarding_status: "pending" })
+      .eq("id", data.user.id);
+  } catch {
+    // Non-fatal: the direct redirect to /welcome still runs.
+  }
+}
+
 export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   const router = useRouter();
+  const reduce = useReducedMotion() ?? false;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [oauthLoading, setOauthLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const shake = useAnimationControls();
 
   const isSignup = mode === "signup";
   const [agreed, setAgreed] = useState(false);
+  const longEnough = password.length >= 8;
 
   // Surface OAuth errors coming back from /auth/callback (?error=oauth).
   useEffect(() => {
     if (typeof window !== "undefined" && window.location.search.includes("error=oauth")) {
-      toast.error("Google sign-in failed", {
-        description: "Please try again or use email and password.",
-      });
+      setError("Google sign-in didn't finish. Try again, or use email and password.");
     }
   }, []);
 
+  function fail(message: string) {
+    setError(message);
+    if (!reduce) {
+      void shake.start({
+        x: [0, -6, 6, -3, 3, 0],
+        transition: { duration: 0.36, ease: "easeInOut" },
+      });
+    }
+  }
+
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
+    setError(null);
     if (isSignup && !agreed) {
-      toast.error("Please accept the Terms and Privacy Policy first");
+      fail("Accept the Terms and Privacy Policy to create your account.");
       return;
     }
     setLoading(true);
@@ -76,20 +115,20 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
       if (isSignup) {
         const { error } = await supabase.auth.signUp({ email, password });
         if (error) throw error;
-        // Straight into the app: signing in here saves the dead-end
-        // "go back to /login" hop (only reached if auto-login fails).
+        // Firebase signs the new user in as part of signUp; this covers the
+        // rare case where the session didn't stick.
         const { error: signInError } = await supabase.auth.signInWithPassword({
           email,
           password,
         });
         if (signInError) {
-          toast.success("Account created!", {
-            description: "You can now log in with your email and password.",
+          toast.success("Account created", {
+            description: "Log in with your email and password to continue.",
           });
           router.push("/login");
         } else {
-          toast.success("Account created — welcome to ClipForge!");
-          router.push("/dashboard");
+          await markOnboardingPending();
+          router.push("/welcome");
         }
       } else {
         const { error } = await supabase.auth.signInWithPassword({
@@ -99,146 +138,248 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
         if (error) throw error;
         router.push("/dashboard");
       }
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Something went wrong");
-    } finally {
+    } catch (err) {
+      fail(authErrorMessage(err));
       setLoading(false);
     }
   }
 
   async function handleGoogle() {
+    setError(null);
     setOauthLoading(true);
     try {
       const supabase = createClient();
-      const { error } = await supabase.auth.signInWithOAuth({
+      const { data, error } = await supabase.auth.signInWithOAuth({
         provider: "google",
       });
       if (error) throw error;
-      // signInWithPopup resolves once Firebase has signed the user in;
-      // nothing else watches auth state on this page, so navigate now (see
-      // handleSubmit for why there's no router.refresh() here).
-      router.push("/dashboard/new");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Google sign-in failed");
+      // signInWithPopup resolves once Firebase has signed the user in, so
+      // navigate now. A first-ever Google sign-in is a new account.
+      if ((data as { isNewUser?: boolean }).isNewUser) {
+        await markOnboardingPending();
+        router.push("/welcome");
+      } else {
+        router.push("/dashboard");
+      }
+    } catch (err) {
+      fail(authErrorMessage(err, "Google sign-in failed. Try again."));
       setOauthLoading(false);
     }
   }
 
+  const busy = loading || oauthLoading;
+
+  // One entrance: the form's rows settle in, top to bottom, once.
+  const item = (i: number) =>
+    reduce
+      ? {}
+      : {
+          initial: { opacity: 0, y: 10, filter: "blur(4px)" },
+          animate: { opacity: 1, y: 0, filter: "blur(0px)" },
+          transition: { duration: 0.6, ease: EASE, delay: 0.05 + i * 0.05 },
+        };
+
   return (
-    <div className="flex min-h-screen flex-col">
-      <header className="container flex h-16 items-center justify-between">
-        <Logo />
-        <ThemeToggle />
-      </header>
+    <div className="grid min-h-screen bg-background lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
+      <div className="flex min-h-screen flex-col px-6 sm:px-10">
+        <header className="flex h-20 items-center justify-between">
+          <Logo />
+          <ThemeToggle />
+        </header>
 
-      <main className="flex flex-1 items-center justify-center px-4 pb-16">
-        <div className="w-full max-w-sm">
-          <div className="text-center">
-            <h1 className="text-2xl font-bold tracking-tight">
-              {isSignup ? "Create your account" : "Welcome back"}
-            </h1>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {isSignup
-                ? "Start turning long videos into viral clips — free."
-                : "Log in to your ClipForge dashboard."}
-            </p>
-          </div>
-
-          <form onSubmit={handleSubmit} className="mt-8 space-y-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="email">Email</Label>
-              <Input
-                id="email"
-                type="email"
-                placeholder="you@example.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-                autoComplete="email"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="password">Password</Label>
-              <Input
-                id="password"
-                type="password"
-                placeholder="Your password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-                minLength={8}
-                autoComplete={
-                  isSignup
-                    ? PASSWORD_AUTOCOMPLETE_HINT.signup
-                    : PASSWORD_AUTOCOMPLETE_HINT.login
-                }
-              />
-              {isSignup && (
-                <p className="text-xs text-muted-foreground">
-                  At least 8 characters.
-                </p>
-              )}
-            </div>
-
-            {isSignup && (
-              <label className="flex items-start gap-2 text-xs text-muted-foreground">
-                <input
-                  type="checkbox"
-                  checked={agreed}
-                  onChange={(e) => setAgreed(e.target.checked)}
-                  required
-                  className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--primary)]"
-                />
-                <span>
-                  I agree to the{" "}
-                  <Link href="/terms" className="font-medium text-primary-500 hover:underline">
-                    Terms
-                  </Link>{" "}
-                  and{" "}
-                  <Link href="/privacy" className="font-medium text-primary-500 hover:underline">
-                    Privacy Policy
-                  </Link>
-                  .
-                </span>
-              </label>
-            )}
-
-            <Button type="submit" className="w-full" size="lg" disabled={loading}>
-              {loading && <Loader2 className="animate-spin" />}
-              {isSignup ? "Create Account" : "Log In"}
-            </Button>
-          </form>
-
-          <div className="my-6 flex items-center gap-3">
-            <span className="h-px flex-1 bg-border" />
-            <span className="text-xs uppercase tracking-wide text-muted-foreground">
-              or
-            </span>
-            <span className="h-px flex-1 bg-border" />
-          </div>
-
-          <Button
-            variant="outline"
-            size="lg"
-            className="w-full"
-            onClick={handleGoogle}
-            disabled={oauthLoading}
-          >
-            {oauthLoading ? <Loader2 className="animate-spin" /> : <GoogleIcon />}
-            Continue with Google
-          </Button>
-
-          <p className="mt-8 text-center text-sm text-muted-foreground">
-            {isSignup ? "Already have an account?" : "New to ClipForge?"}{" "}
-            <Link
-              href={isSignup ? "/login" : "/signup"}
-              className="font-medium text-primary-500 hover:underline"
+        <main className="flex flex-1 items-center justify-center pb-16">
+          <div className="w-full max-w-[380px]">
+            <motion.h1
+              {...item(0)}
+              className="text-[28px] font-semibold leading-tight tracking-[-0.02em]"
             >
-              {isSignup ? "Log in" : "Create an account"}
-            </Link>
-          </p>
-        </div>
-      </main>
+              {isSignup ? "Create your account" : "Welcome back"}
+            </motion.h1>
+            <motion.p {...item(1)} className="mt-2 text-[15px] text-muted-foreground">
+              {isSignup ? "Already have an account? " : "New to ClipForge? "}
+              <Link
+                href={isSignup ? "/login" : "/signup"}
+                className="font-medium text-foreground underline decoration-foreground/30 underline-offset-4 transition-colors hover:decoration-foreground"
+              >
+                {isSignup ? "Log in" : "Create an account"}
+              </Link>
+            </motion.p>
+
+            <motion.div {...item(2)} className="mt-8">
+              <button
+                type="button"
+                onClick={handleGoogle}
+                disabled={busy}
+                className={cn(pill, "border border-input bg-card hover:border-foreground/30 hover:bg-accent")}
+              >
+                {oauthLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <GoogleIcon />}
+                Continue with Google
+              </button>
+            </motion.div>
+
+            <motion.div {...item(3)} className="my-6 flex items-center gap-3" aria-hidden>
+              <span className="h-px flex-1 bg-border" />
+              <span className="text-xs text-muted-foreground">or</span>
+              <span className="h-px flex-1 bg-border" />
+            </motion.div>
+
+            <motion.form
+              animate={shake}
+              onSubmit={handleSubmit}
+              className="space-y-4"
+            >
+              <Row anim={item(4)}>
+                <label htmlFor="email" className="text-sm font-medium">
+                  Email
+                </label>
+                <input
+                  id="email"
+                  type="email"
+                  placeholder="you@example.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                  autoComplete="email"
+                  className={field}
+                />
+              </Row>
+
+              <Row anim={item(5)}>
+                <label htmlFor="password" className="text-sm font-medium">
+                  Password
+                </label>
+                <div className="relative">
+                  <input
+                    id="password"
+                    type={showPassword ? "text" : "password"}
+                    placeholder={isSignup ? "At least 8 characters" : "Your password"}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                    minLength={8}
+                    autoComplete={
+                      isSignup
+                        ? PASSWORD_AUTOCOMPLETE_HINT.signup
+                        : PASSWORD_AUTOCOMPLETE_HINT.login
+                    }
+                    aria-describedby={isSignup ? "password-rule" : undefined}
+                    className={cn(field, "pr-11")}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    aria-pressed={showPassword}
+                    className="absolute right-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+                {isSignup && (
+                  <p
+                    id="password-rule"
+                    className={cn(
+                      "flex items-center gap-1.5 text-xs transition-colors duration-200",
+                      longEnough ? "text-foreground" : "text-muted-foreground"
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "flex h-3.5 w-3.5 items-center justify-center rounded-full border transition-[background-color,border-color] duration-200",
+                        longEnough ? "border-primary-500 bg-primary-500 text-white" : "border-muted-foreground/50"
+                      )}
+                    >
+                      <Check
+                        className={cn(
+                          "h-2.5 w-2.5 transition-[opacity,transform] duration-200",
+                          longEnough ? "scale-100 opacity-100" : "scale-50 opacity-0"
+                        )}
+                        strokeWidth={3}
+                      />
+                    </span>
+                    8 or more characters
+                  </p>
+                )}
+              </Row>
+
+              {isSignup && (
+                <Row anim={item(6)}>
+                  <label className="flex cursor-pointer items-start gap-2.5 text-[13px] leading-snug text-muted-foreground">
+                    <input
+                      type="checkbox"
+                      checked={agreed}
+                      onChange={(e) => setAgreed(e.target.checked)}
+                      className="mt-px h-4 w-4 shrink-0 cursor-pointer rounded accent-[hsl(var(--foreground))]"
+                    />
+                    <span>
+                      I agree to the{" "}
+                      <Link href="/terms" className="text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground">
+                        Terms of Service
+                      </Link>{" "}
+                      and{" "}
+                      <Link href="/privacy" className="text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground">
+                        Privacy Policy
+                      </Link>
+                      .
+                    </span>
+                  </label>
+                </Row>
+              )}
+
+              {error && (
+                <motion.p
+                  role="alert"
+                  initial={reduce ? false : { opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: "auto" }}
+                  transition={{ duration: 0.25, ease: EASE }}
+                  className="rounded-xl bg-destructive/10 px-3.5 py-2.5 text-[13px] leading-snug text-destructive"
+                >
+                  {error}
+                </motion.p>
+              )}
+
+              <Row anim={item(7)} className="pt-2">
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className={cn(pill, "bg-foreground text-background hover:bg-foreground/85 hover:shadow-[0_8px_20px_-8px_rgba(0,0,0,0.45)]")}
+                >
+                  {loading && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {isSignup ? (loading ? "Creating account…" : "Create account") : loading ? "Logging in…" : "Log in"}
+                </button>
+              </Row>
+            </motion.form>
+          </div>
+        </main>
+      </div>
+
+      <aside className="sticky top-0 hidden h-screen p-3 lg:block">
+        <motion.div
+          className="h-full"
+          initial={reduce ? false : { opacity: 0, scale: 0.985 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ duration: 0.9, ease: EASE }}
+        >
+          <AuthShowcase />
+        </motion.div>
+      </aside>
     </div>
+  );
+}
+
+function Row({
+  anim,
+  className,
+  children,
+}: {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  anim: any;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <motion.div {...anim} className={cn("space-y-1.5", className)}>
+      {children}
+    </motion.div>
   );
 }

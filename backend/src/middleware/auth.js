@@ -127,8 +127,13 @@ export async function requireAuth(req, res, next) {
         const ref = db().collection("profiles").doc(uid);
         const snap = await ref.get();
 
-        if (!snap.exists) {
-          await ref.set({
+        // The client may write first (signup marks onboarding as pending,
+        // the welcome flow saves answers), leaving a doc without plan or
+        // credits. Seed only the defaults that are missing, never
+        // overwriting what is already there.
+        const existing = snap.exists ? snap.data() ?? {} : {};
+        if (!snap.exists || existing.plan === undefined) {
+          const defaults = {
             id: uid,
             email: email || null,
             display_name:
@@ -138,7 +143,11 @@ export async function requireAuth(req, res, next) {
             credits_remaining: 60,
             theme_preference: "system",
             created_at: new Date().toISOString(),
-          });
+          };
+          const missing = Object.fromEntries(
+            Object.entries(defaults).filter(([k]) => existing[k] === undefined)
+          );
+          await ref.set(missing, { merge: true });
         }
 
         // Keep admin custom claims in sync with the allowlist. NOTE: this
