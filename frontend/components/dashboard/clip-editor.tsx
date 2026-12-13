@@ -19,6 +19,11 @@ import {
   ChevronDown,
   ChevronLeft,
   Columns2,
+  Combine,
+  Delete as DeleteIcon,
+  PencilLine,
+  SquareSplitHorizontal,
+  TextCursor,
   Copy,
   Contrast,
   Droplets,
@@ -213,6 +218,51 @@ function CollapsibleSection({ title, children }: { title: string; children: Reac
   );
 }
 
+type Range = { start: number; end: number };
+
+/** Removed material inside [winStart, winEnd] given the kept ranges. */
+function gapsFromSegments(segs: unknown, winStart: number, winEnd: number): Range[] {
+  if (!Array.isArray(segs) || segs.length === 0) return [];
+  const ranges = (segs as { start?: unknown; end?: unknown }[])
+    .map((r) => ({ start: Number(r?.start), end: Number(r?.end) }))
+    .filter((r) => Number.isFinite(r.start) && Number.isFinite(r.end) && r.end > r.start)
+    .sort((a, b) => a.start - b.start);
+  if (ranges.length === 0) return [];
+  const gaps: Range[] = [];
+  let cursor = winStart;
+  for (const r of ranges) {
+    const st = Math.min(winEnd, Math.max(winStart, r.start));
+    const en = Math.min(winEnd, Math.max(winStart, r.end));
+    if (st > cursor + 0.35) gaps.push({ start: cursor, end: Math.min(st, winEnd) });
+    cursor = Math.max(cursor, en);
+  }
+  if (cursor < winEnd - 0.35) gaps.push({ start: cursor, end: winEnd });
+  return gaps;
+}
+
+/** Sorted, merged ranges clipped to the window. */
+function normalizeRanges(ranges: Range[], winStart: number, winEnd: number): Range[] {
+  const out: Range[] = [];
+  for (const r of [...ranges].sort((a, b) => a.start - b.start)) {
+    const st = Math.max(winStart, r.start);
+    const en = Math.min(winEnd, r.end);
+    if (en - st < 0.05) continue;
+    const last = out[out.length - 1];
+    if (last && st <= last.end + 0.01) last.end = Math.max(last.end, en);
+    else out.push({ start: st, end: en });
+  }
+  return out;
+}
+
+/** New text for a cue; keeps word timings only while the word count holds. */
+function withCueText(cue: SrtCue, text: string): SrtCue {
+  const next = text.trim().split(/\s+/).filter(Boolean);
+  if (cue.words && cue.words.length === next.length) {
+    return { ...cue, text, words: cue.words.map((w, i) => ({ ...w, word: next[i] })) };
+  }
+  return { ...cue, text, words: undefined };
+}
+
 const RAIL: { key: Tab; label: string; title: string; icon: LucideIcon }[] = [
   { key: "frame", label: "Frame", title: "Frame and canvas", icon: FrameIcon },
   { key: "text", label: "Text", title: "Captions and text", icon: TypeIcon },
@@ -261,6 +311,12 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
   const [name, setName] = useState("");
   const [startTime, setStartTime] = useState(0);
   const [endTime, setEndTime] = useState(0);
+  // Timeline cuts (absolute source seconds): split points, and the sections
+  // deleted between them. Deleted middle sections render as skipped ranges.
+  const [removedRanges, setRemovedRanges] = useState<Range[]>([]);
+  const [cutPoints, setCutPoints] = useState<number[]>([]);
+  // Caption line being edited in place on the preview (double-click).
+  const [editingCueId, setEditingCueId] = useState<string | null>(null);
   const [cues, setCues] = useState<SrtCue[]>([]);
   const [resetSrt, setResetSrt] = useState(false);
   const [font, setFont] = useState("anton");
@@ -367,6 +423,8 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
       blur,
       startTime,
       endTime,
+      removedRanges: removedRanges.map((r) => ({ ...r })),
+      cutPoints: [...cutPoints],
     };
   }
 
@@ -416,6 +474,8 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
     setBlur(s.blur);
     setStartTime(s.startTime);
     setEndTime(s.endTime);
+    setRemovedRanges(s.removedRanges);
+    setCutPoints(s.cutPoints);
   }
 
   function undo() {
@@ -504,26 +564,29 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
   // boring material between them (scene stitching + dead-air cuts). The
   // export concat-keeps those ranges, so the preview must skip them too —
   // otherwise it would show footage the exported clip does not contain.
-  const removedGaps = useMemo(() => {
-    const segs = (clip as any)?.intel_json?.edit?.segments;
-    if (!Array.isArray(segs) || segs.length === 0) return [] as { start: number; end: number }[];
-    const ranges = segs
-      .map((s: any) => ({ start: Number(s?.start), end: Number(s?.end) }))
-      .filter((s: any) => Number.isFinite(s.start) && Number.isFinite(s.end) && s.end > s.start)
-      .sort((a: any, b: any) => a.start - b.start);
-    if (ranges.length === 0) return [] as { start: number; end: number }[];
-    // Everything inside the trim window that no kept range covers = removed.
-    const gaps: { start: number; end: number }[] = [];
+  const removedGaps = useMemo(
+    () => normalizeRanges(removedRanges, startTime, endTime),
+    [removedRanges, startTime, endTime]
+  );
+  // What the render keeps: the window minus deleted sections.
+  const keptRanges = useMemo(() => {
+    const out: Range[] = [];
     let cursor = startTime;
-    for (const r of ranges) {
-      const s = Math.min(endTime, Math.max(startTime, r.start));
-      const e = Math.min(endTime, Math.max(startTime, r.end));
-      if (s > cursor + 0.35) gaps.push({ start: cursor, end: Math.min(s, endTime) });
-      cursor = Math.max(cursor, e);
+    for (const g of removedGaps) {
+      if (g.start > cursor + 0.01) out.push({ start: cursor, end: g.start });
+      cursor = Math.max(cursor, g.end);
     }
-    if (cursor < endTime - 0.35) gaps.push({ start: cursor, end: endTime });
-    return gaps;
-  }, [clip, startTime, endTime]);
+    if (endTime > cursor + 0.01) out.push({ start: cursor, end: endTime });
+    return out;
+  }, [removedGaps, startTime, endTime]);
+  const keptDuration = keptRanges.reduce((sum, r) => sum + (r.end - r.start), 0);
+  // Section boundaries: clip edges, split points and deleted-range edges.
+  const sectionBounds = useMemo(() => {
+    const pts = [startTime, endTime];
+    for (const p of cutPoints) if (p > startTime + 0.05 && p < endTime - 0.05) pts.push(p);
+    for (const g of removedGaps) pts.push(g.start, g.end);
+    return Array.from(new Set(pts.map((p) => Number(p.toFixed(3))))).sort((x, y) => x - y);
+  }, [startTime, endTime, cutPoints, removedGaps]);
   const cutsRef = useRef<{ start: number; end: number }[]>([]);
   cutsRef.current = removedGaps;
 
@@ -549,6 +612,15 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
         setName(found.title ?? "");
         setStartTime(Number(found.start_time));
         setEndTime(Number(found.end_time));
+        // An editor-saved edit list wins over the AI's scene cuts.
+        setRemovedRanges(
+          gapsFromSegments(
+            (found as any).segments ?? (found as any).intel_json?.edit?.segments,
+            Number(found.start_time),
+            Number(found.end_time)
+          )
+        );
+        setCutPoints([]);
         setPlayheadSource(Number(found.start_time));
         setFont(found.caption_font ?? "anton");
         setTextColor(found.caption_color ?? "#ffffff");
@@ -1226,7 +1298,7 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
   // ---------- Caption ops ----------
   function updateActiveCue(text: string) {
     if (!activeCue) return;
-    setCues((prev) => prev.map((c) => (c.id === activeCue.id ? { ...c, text } : c)));
+    setCues((prev) => prev.map((c) => (c.id === activeCue.id ? withCueText(c, text) : c)));
     setResetSrt(false);
   }
 
@@ -1245,6 +1317,198 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
     if (!activeCue) return;
     pushHistory();
     setCues((prev) => prev.filter((c) => c.id !== activeCue.id));
+    setResetSrt(false);
+  }
+
+  // ---------- Timeline cut tools ----------
+  /** The kept section under source time t (null if t sits in a deleted range). */
+  function sectionAt(t: number): Range | null {
+    for (let i = 0; i < sectionBounds.length - 1; i++) {
+      const a = sectionBounds[i];
+      const b = sectionBounds[i + 1];
+      const last = i === sectionBounds.length - 2;
+      if (t >= a - 0.001 && (t < b - 0.001 || (last && t <= b + 0.001))) {
+        const removed = removedGaps.some((g) => g.start <= a + 0.01 && g.end >= b - 0.01);
+        return removed ? null : { start: a, end: b };
+      }
+    }
+    return null;
+  }
+
+  /** Split the clip at the playhead (adds a cut; the clip stays one clip). */
+  function splitAtPlayhead() {
+    const t = playheadSource;
+    if (t <= startTime + 0.5 || t >= endTime - 0.5) {
+      toast.error("Move the playhead inside the clip to split it");
+      return;
+    }
+    if (sectionBounds.some((p) => Math.abs(p - t) < 0.5)) {
+      toast.error("Too close to another cut — move the playhead at least 0.5 s away");
+      return;
+    }
+    pushHistory();
+    setCutPoints((prev) => [...prev, t].sort((x, y) => x - y));
+  }
+
+  /** Shift clip-relative cues/overlays when the clip start moves by delta. */
+  function shiftClipLocal(delta: number) {
+    setCues((prev) =>
+      prev
+        .map((c) => ({
+          ...c,
+          start: Math.max(0, c.start - delta),
+          end: c.end - delta,
+          words: c.words?.map((w) => ({ ...w, start: w.start - delta, end: w.end - delta })),
+        }))
+        .filter((c) => c.end > 0.05)
+    );
+    setOverlays((prev) =>
+      prev.map((o) =>
+        o.start != null && o.end != null
+          ? { ...o, start: Math.max(0, o.start - delta), end: Math.max(0.2, o.end - delta) }
+          : o
+      )
+    );
+  }
+
+  /** Delete the section under the playhead. Edge sections trim the clip. */
+  function deleteSection() {
+    const sec = sectionAt(playheadSource);
+    if (!sec) return;
+    if (sectionBounds.length <= 2) {
+      toast.error("Split the clip first (S), then delete the part you don't want");
+      return;
+    }
+    if (keptDuration - (sec.end - sec.start) < MIN_CLIP_SECONDS) {
+      toast.error("A clip needs at least 3 seconds left");
+      return;
+    }
+    pushHistory();
+    videoRef.current?.pause();
+    if (sec.start <= startTime + 0.01) {
+      shiftClipLocal(sec.end - startTime);
+      setStartTime(sec.end);
+      setCutPoints((prev) => prev.filter((p) => p > sec.end + 0.01));
+      scrub(sec.end);
+    } else if (sec.end >= endTime - 0.01) {
+      setEndTime(sec.start);
+      setCutPoints((prev) => prev.filter((p) => p < sec.start - 0.01));
+      scrub(sec.start);
+    } else {
+      setRemovedRanges((prev) => [...prev, sec]);
+    }
+    setResetSrt(false);
+  }
+
+  /** Bring a deleted middle section back (the timeline's Restore button). */
+  function restoreSection(range: Range) {
+    pushHistory();
+    setRemovedRanges((prev) =>
+      prev.flatMap((r) => {
+        if (r.end <= range.start + 0.01 || r.start >= range.end - 0.01) return [r];
+        const parts: Range[] = [];
+        if (range.start - r.start > 0.05) parts.push({ start: r.start, end: range.start });
+        if (r.end - range.end > 0.05) parts.push({ start: range.end, end: r.end });
+        return parts;
+      })
+    );
+  }
+
+  // ---------- Caption line tools ----------
+  /** Split the caption at the playhead into two lines. */
+  function splitCaption() {
+    const c = activeCue;
+    const t = clipTime;
+    if (!c) {
+      toast.error("No caption at the playhead");
+      return;
+    }
+    if (t <= c.start + 0.2 || t >= c.end - 0.2) {
+      toast.error("Move the playhead further inside the caption to split it");
+      return;
+    }
+    let firstText: string;
+    let secondText: string;
+    let w1: SrtCue["words"];
+    let w2: SrtCue["words"];
+    if (c.words && c.words.length >= 2) {
+      const firstAfter = c.words.findIndex((w) => w.start >= t);
+      const k = clamp(firstAfter === -1 ? c.words.length - 1 : firstAfter, 1, c.words.length - 1);
+      w1 = c.words.slice(0, k);
+      w2 = c.words.slice(w1.length);
+      firstText = w1.map((w) => w.word).join(" ");
+      secondText = w2.map((w) => w.word).join(" ");
+    } else {
+      const words = c.text.trim().split(/\s+/).filter(Boolean);
+      if (words.length < 2) {
+        toast.error("A one-word caption can't be split");
+        return;
+      }
+      const k = clamp(Math.round((words.length * (t - c.start)) / (c.end - c.start)), 1, words.length - 1);
+      firstText = words.slice(0, k).join(" ");
+      secondText = words.slice(k).join(" ");
+    }
+    pushHistory();
+    setCues((prev) =>
+      prev.flatMap((x) =>
+        x.id === c.id
+          ? [
+              { ...x, end: t, text: firstText, words: w1 },
+              { ...x, id: uuid(), start: t, text: secondText, words: w2 },
+            ]
+          : [x]
+      )
+    );
+    setResetSrt(false);
+  }
+
+  /** Merge the caption at the playhead with the one after it. */
+  function mergeCaption() {
+    const c = activeCue;
+    if (!c) {
+      toast.error("No caption at the playhead");
+      return;
+    }
+    const sorted = [...cues].sort((a, b) => a.start - b.start);
+    const next = sorted[sorted.findIndex((x) => x.id === c.id) + 1];
+    if (!next) {
+      toast.error("This is the last caption — nothing to merge with");
+      return;
+    }
+    pushHistory();
+    const merged: SrtCue = {
+      ...c,
+      end: Math.max(c.end, next.end),
+      text: `${c.text.trim()} ${next.text.trim()}`.trim(),
+      words: c.words && next.words ? [...c.words, ...next.words] : undefined,
+    };
+    setCues((prev) => prev.filter((x) => x.id !== next.id).map((x) => (x.id === c.id ? merged : x)));
+    setResetSrt(false);
+  }
+
+  /** Open the in-place editor on the caption at the playhead. */
+  function editCaptionInPlace(cue: SrtCue | null = activeCue) {
+    if (!cue) {
+      toast.error("No caption at the playhead");
+      return;
+    }
+    videoRef.current?.pause();
+    setEditingCueId(cue.id);
+  }
+
+  function commitCaptionEdit(text: string) {
+    const id = editingCueId;
+    setEditingCueId(null);
+    if (!id) return;
+    const cue = cues.find((c) => c.id === id);
+    const value = text.replace(/\s+/g, " ").trim().slice(0, 120);
+    if (!cue || value === cue.text.trim()) return;
+    if (!value) {
+      toast.error("Caption can't be empty — use the trash button to delete the line");
+      return;
+    }
+    pushHistory();
+    setCues((prev) => prev.map((c) => (c.id === id ? withCueText(c, value) : c)));
     setResetSrt(false);
   }
 
@@ -1387,6 +1651,11 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
           caption_shadow_size: shadowSize,
           start_time: startTime,
           end_time: endTime,
+          // Kept ranges; one full-window range clears earlier cuts.
+          segments: keptRanges.map((r) => ({
+            start: Number(r.start.toFixed(3)),
+            end: Number(r.end.toFixed(3)),
+          })),
           ...(resetSrt
             ? { srt_content: "" } // clear override → pipeline regenerates
             : inWindow.length > 0
@@ -1425,9 +1694,16 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
     return () => window.removeEventListener("pointerdown", onDocDown);
   }, []);
 
+  const activeCue = useMemo(() => {
+    const t = clipTime;
+    return cues.find((c) => t >= c.start - 0.05 && t <= c.end + 0.05) ?? null;
+  }, [cues, clipTime]);
+
   // Editor-wide keyboard shortcuts (ignored while typing):
-  //   S = split · Space = play/pause · ←/→ = frame step ·
-  //   Delete/Backspace = remove selected overlay · Cmd/Ctrl+Z / +Shift = undo/redo
+  //   S = split at playhead · Delete/Backspace = remove selected overlay,
+  //   else delete the section under the playhead · C = split caption ·
+  //   M = merge caption with next · E/Enter = edit caption in place ·
+  //   Space = play/pause · ←/→ = frame step · Cmd/Ctrl+Z / +Shift = undo/redo
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -1465,19 +1741,44 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
         setSelectedOverlayId(null);
         return;
       }
-      if (e.key.toLowerCase() === "s" && !meta) {
+      if (e.key === "Delete" || e.key === "Backspace") {
         e.preventDefault();
-        void handleSplit();
+        deleteSection();
+        return;
+      }
+      if (meta || e.altKey) return;
+      const key = e.key.toLowerCase();
+      if (key === "s") {
+        e.preventDefault();
+        splitAtPlayhead();
+      } else if (key === "c") {
+        e.preventDefault();
+        splitCaption();
+      } else if (key === "m") {
+        e.preventDefault();
+        mergeCaption();
+      } else if (key === "e" || e.key === "Enter") {
+        e.preventDefault();
+        editCaptionInPlace();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playheadSource, startTime, endTime, cues, clip, saving, selectedOverlayId, overlays]);
-  const activeCue = useMemo(() => {
-    const t = clipTime;
-    return cues.find((c) => t >= c.start - 0.05 && t <= c.end + 0.05) ?? null;
-  }, [cues, clipTime]);
+  }, [
+    playheadSource,
+    startTime,
+    endTime,
+    cues,
+    clip,
+    saving,
+    selectedOverlayId,
+    overlays,
+    sectionBounds,
+    removedGaps,
+    activeCue,
+    clipTime,
+  ]);
   // Words-per-screen display cues (see regroupCuesForDisplay) — only the
   // live caption overlay uses these; the caption editor keeps the original
   // lines so text edits stay per-line.
@@ -1502,6 +1803,7 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
   }, [musicTracks, musicQuery]);
 
   const fontDef = CAPTION_FONTS.find((f) => f.key === font) ?? CAPTION_FONTS[0];
+  const editingCue = editingCueId ? cues.find((c) => c.id === editingCueId) ?? null : null;
 
   const selectedOverlay = overlays.find((o) => o.id === selectedOverlayId) ?? null;
 
@@ -1554,6 +1856,16 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
           const cue = displayCues[index];
           if (cue) retimeCue(cue.id, start, end);
         };
+
+  /** Timeline caption double-clicked: jump into it and edit on the preview. */
+  function editCaptionFromTimeline(index: number) {
+    const cue = displayCues[index];
+    if (!cue) return;
+    const mid = Math.min(cue.start + 0.06, (cue.start + cue.end) / 2);
+    scrub(startTime + mid);
+    const line = cues.find((c) => mid >= c.start - 0.05 && mid <= c.end + 0.05) ?? null;
+    editCaptionInPlace(line);
+  }
 
   /** Timeline caption box clicked: jump into it and open its text for editing. */
   function selectCaptionFromTimeline(index: number) {
@@ -2844,9 +3156,9 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
               )}
               {/* Live caption overlay — karaoke with word animations, fully
                   draggable + scalable CapCut-style (box appears on hover) */}
-              {displayCue?.text.trim() && (
+              {(editingCue || displayCue?.text.trim()) && (
                 <div
-                  key={displayCue.id}
+                  key={editingCue?.id ?? displayCue?.id}
                   className="pointer-events-none absolute inset-x-0 flex justify-center text-center"
                   style={{
                     fontFamily: fontDef.cssVar,
@@ -2882,6 +3194,12 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
                     onPointerMove={onCaptionPointerMove}
                     onPointerUp={onCaptionPointerUp}
                     data-selectable="true"
+                    onDoubleClick={(e) => {
+                      e.stopPropagation();
+                      setDragging(false);
+                      editCaptionInPlace();
+                    }}
+                    title={editingCue ? undefined : "Double-click to edit"}
                     onMouseEnter={() => setCapHover(true)}
                     onMouseLeave={() => setCapHover(false)}
                     className={cn(
@@ -2911,7 +3229,40 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
                         : {}),
                     }}
                   >
-                    {(() => {
+                    {editingCue ? (
+                      <textarea
+                        autoFocus
+                        defaultValue={editingCue.text}
+                        maxLength={120}
+                        rows={Math.min(3, Math.max(1, Math.ceil(editingCue.text.length / 22)))}
+                        aria-label="Edit caption text"
+                        onFocus={(e) => e.currentTarget.select()}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onDoubleClick={(e) => e.stopPropagation()}
+                        onKeyDown={(e) => {
+                          e.stopPropagation();
+                          if (e.key === "Enter" && !e.shiftKey) {
+                            e.preventDefault();
+                            commitCaptionEdit(e.currentTarget.value);
+                          } else if (e.key === "Escape") {
+                            e.preventDefault();
+                            setEditingCueId(null);
+                          }
+                        }}
+                        onBlur={(e) => commitCaptionEdit(e.currentTarget.value)}
+                        className="block w-full min-w-[8ch] select-text resize-none rounded-md bg-black/55 px-2 py-1 text-center caret-primary outline-none ring-2 ring-primary"
+                        style={{
+                          font: "inherit",
+                          letterSpacing: "inherit",
+                          lineHeight: 1.15,
+                          color: textColor,
+                          width:
+                            canvasPx.w > 0
+                              ? `${((capWidth / 100) * canvasPx.w).toFixed(1)}px`
+                              : "16em",
+                        }}
+                      />
+                    ) : displayCue ? (() => {
                       const cueWords =
                         Array.isArray(displayCue.words) && displayCue.words.length > 0
                           ? displayCue.words
@@ -2941,8 +3292,8 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
                           {i < cueWords.length - 1 ? " ".repeat(1 + wordSpacing) : ""}
                         </span>
                       ));
-                    })()}
-                    {(capHover || dragging || scaling || activeBox === "caption") && (
+                    })() : null}
+                    {!editingCue && (capHover || dragging || scaling || activeBox === "caption") && (
                       <>
                         <span className="pointer-events-none absolute left-0 top-0 h-3.5 w-3.5 border-l-[3px] border-t-[3px] border-white/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]" />
                         <span className="pointer-events-none absolute right-0 top-0 h-3.5 w-3.5 border-r-[3px] border-t-[3px] border-white/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]" />
@@ -3145,14 +3496,49 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
         <ToolButton
           label={`Split at ${formatClock(clamp(playheadSource - startTime, 0, clipDuration))}`}
           shortcut="S"
+          onClick={splitAtPlayhead}
+        >
+          <Scissors className="h-4 w-4" />
+        </ToolButton>
+        <ToolButton
+          label="Delete section at playhead"
+          shortcut="Del"
+          onClick={deleteSection}
+          disabled={sectionBounds.length <= 2}
+        >
+          <DeleteIcon className="h-4 w-4" />
+        </ToolButton>
+        <span className="mx-1 h-5 w-px bg-border" aria-hidden />
+        <ToolButton
+          label="Edit caption (or double-click it)"
+          shortcut="E"
+          onClick={() => editCaptionInPlace()}
+          disabled={!activeCue}
+        >
+          <PencilLine className="h-4 w-4" />
+        </ToolButton>
+        <ToolButton label="Split caption at playhead" shortcut="C" onClick={splitCaption} disabled={!activeCue}>
+          <TextCursor className="h-4 w-4" />
+        </ToolButton>
+        <ToolButton label="Merge caption with next" shortcut="M" onClick={mergeCaption} disabled={!activeCue}>
+          <Combine className="h-4 w-4" />
+        </ToolButton>
+        <span className="mx-1 h-5 w-px bg-border" aria-hidden />
+        <ToolButton
+          label="Split into two separate clips"
           onClick={() => void handleSplit()}
           disabled={saving}
         >
-          <Scissors className="h-4 w-4" />
+          <SquareSplitHorizontal className="h-4 w-4" />
         </ToolButton>
         <ToolButton label="Duplicate clip" onClick={() => void handleDuplicate()} disabled={saving}>
           <Copy className="h-4 w-4" />
         </ToolButton>
+        {(cutPoints.length > 0 || removedGaps.length > 0) && (
+          <span className="ml-2 hidden font-mono text-[11px] tabular-nums text-zinc-400 md:inline">
+            {formatClock(keptDuration)} kept
+          </span>
+        )}
 
         <div className="ml-auto flex items-center gap-1">
           <ToolButton label="Zoom out" onClick={() => setZoom((z) => clamp(z / 1.5, 4, 160))}>
@@ -3196,6 +3582,12 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
           onRetimeStart={pushHistory}
           onCaptionRetime={retimeCaptionFromTimeline}
           onOverlayRetime={(id, start, end) => patchOverlay(id, { start, end })}
+          onCaptionDoubleClick={editCaptionFromTimeline}
+          cutMarks={cutPoints
+            .filter((p) => p > startTime && p < endTime)
+            .map((p) => p - startTime)}
+          removedRanges={removedGaps.map((g) => ({ start: g.start - startTime, end: g.end - startTime }))}
+          onRestoreRange={(r) => restoreSection({ start: r.start + startTime, end: r.end + startTime })}
         />
       </div>
     </div>

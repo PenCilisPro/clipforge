@@ -208,6 +208,19 @@ const editSchema = z.object({
   text_overlays: textOverlayListSchema.optional(),
   start_time: z.coerce.number().finite().min(0).optional(),
   end_time: z.coerce.number().finite().min(3).max(43_200).optional(),
+  // Editor timeline cuts: the source ranges (absolute seconds) the render
+  // keeps. One range covering the whole window clears earlier cuts, including
+  // the AI's scene cuts (the renderer prefers clips.segments over intel_json).
+  segments: z
+    .array(
+      z.object({
+        start: z.coerce.number().finite().min(0).max(43_200),
+        end: z.coerce.number().finite().min(0).max(43_200),
+      })
+    )
+    .min(1)
+    .max(50)
+    .optional(),
 });
 
 /** R2 presigned URLs for video/SRT/thumbnail (fallback playback path). */
@@ -391,6 +404,17 @@ router.post("/api/clips/:id/edit", requireAuth, renderRateLimit, async (req, res
     if (body.srt_content !== undefined) updates.srt_override = body.srt_content || null;
     else if (timingChanged) updates.srt_override = null;
     if (body.text_overlays !== undefined) updates.text_overlays = body.text_overlays;
+    if (body.segments !== undefined) {
+      const kept = body.segments
+        .map((s) => ({ start: Math.max(start, s.start), end: Math.min(end, s.end) }))
+        .filter((s) => s.end - s.start > 0.2)
+        .sort((a, b) => a.start - b.start);
+      const keptSeconds = kept.reduce((sum, s) => sum + (s.end - s.start), 0);
+      if (kept.length === 0 || keptSeconds < 3) {
+        return res.status(400).json({ error: "Clip must keep at least 3 seconds after cuts" });
+      }
+      updates.segments = kept;
+    }
 
     const { data: updated, error: updateError } = await supabaseAdmin
       .from("clips")
@@ -434,7 +458,7 @@ const CLIP_COPY_COLUMNS =
   "caption_shadow, caption_shadow_color, caption_shadow_size, caption_position, caption_size, caption_word_spacing, caption_letter_spacing, caption_words, caption_width, caption_anim, caption_x, caption_y, output_aspect, " +
   "video_fit, video_background_blur, video_scale, video_x, video_y, " +
   "video_volume, video_rotate, video_flip, video_brightness, video_contrast, video_saturation, " +
-  "srt_override, broll_json, text_overlays";
+  "srt_override, broll_json, text_overlays, segments";
 
 // B-roll segments: stock-provider URLs or the user's own uploaded MP4,
 // referenced as storage:user-uploads/<uid>/broll/<file>.
@@ -569,6 +593,8 @@ router.post("/api/clips/:id/split", requireAuth, renderRateLimit, async (req, re
         // Timed overlays are divided at the cut (see splitOverlays); untimed
         // ones carry into both parts so the look stays the same.
         text_overlays: overlaySplit.part2,
+        // Absolute source ranges: the worker clamps them to this part's window.
+        segments: clip.segments ?? null,
         status: "queued",
       })
       .select(CLIP_COPY_COLUMNS)
@@ -659,6 +685,7 @@ router.post("/api/clips/:id/duplicate", requireAuth, renderRateLimit, async (req
         broll_json: clip.broll_json,
         // Same window, same timing — the copy keeps the overlays as they are.
         text_overlays: clip.text_overlays,
+        segments: clip.segments ?? null,
         status: "queued",
       })
       .select(CLIP_COPY_COLUMNS)
