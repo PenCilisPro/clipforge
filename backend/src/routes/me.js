@@ -6,23 +6,31 @@ import { env } from "../config/env.js";
 import { getAuth } from "firebase-admin/auth";
 import { z } from "zod";
 import { deleteProjectCompletely } from "./projects.js";
+import { cached } from "../lib/responseCache.js";
+
+const ME_TTL_MS = 15_000;
 
 const router = Router();
 
 router.get("/api/me", requireAuth, async (req, res, next) => {
   try {
-    // Refill credits to the plan's monthly allotment when the window elapsed.
-    await ensureMonthlyCredits(req.user.id);
-    const { data, error } = await supabaseAdmin
-      .from("profiles")
-      .select("id, email, display_name, avatar_url, plan, credits_remaining, created_at")
-      .eq("id", req.user.id)
-      .single();
-    if (error) throw error;
-    const isAdmin = env.adminEmails.includes((data.email ?? "").toLowerCase());
-    // Admins are always on Pro, even if the profile sync hasn't landed yet.
-    const profile = isAdmin && data.plan !== "pro" ? { ...data, plan: "pro" } : data;
-    res.json({ profile: { ...profile, is_admin: isAdmin } });
+    const userId = req.user.id;
+    // Loaded by the layout, the dashboard and settings at the same moment.
+    const body = await cached(userId, "me", ME_TTL_MS, async () => {
+      // Refill credits to the plan's monthly allotment when the window elapsed.
+      await ensureMonthlyCredits(userId);
+      const { data, error } = await supabaseAdmin
+        .from("profiles")
+        .select("id, email, display_name, avatar_url, plan, credits_remaining, created_at")
+        .eq("id", userId)
+        .single();
+      if (error) throw error;
+      const isAdmin = env.adminEmails.includes((data.email ?? "").toLowerCase());
+      // Admins are always on Pro, even if the profile sync hasn't landed yet.
+      const profile = isAdmin && data.plan !== "pro" ? { ...data, plan: "pro" } : data;
+      return { profile: { ...profile, is_admin: isAdmin } };
+    });
+    res.json(body);
   } catch (err) {
     next(err);
   }

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Filter } from "firebase-admin/firestore";
 import { db } from "./firebase.js";
+import { guardFirestore, noteFirestoreError, quotaBreakerOpen } from "./quota.js";
 
 /**
  * Supabase-compatible query shim over Cloud Firestore.
@@ -128,6 +129,57 @@ const RELATIONS = {
   clips: { childOf: "project_id" },
   jobs: { childOf: "project_id" },
 };
+
+/**
+ * Project activity stamp. Any write to a project's clips or jobs bumps
+ * projects/{id}.activity_at (debounced, trailing), so GET /api/projects/:id
+ * can answer progress polls from cache with a single document read and only
+ * re-read clips and jobs when something actually changed.
+ */
+const ACTIVITY_TABLES = new Set(["clips", "jobs"]);
+const ACTIVITY_DEBOUNCE_MS = 1500;
+const pendingTouches = new Map();
+
+function touchProjects(table, rows) {
+  if (!ACTIVITY_TABLES.has(table)) return;
+  for (const row of rows ?? []) {
+    const pid = row?.project_id;
+    if (!pid || pendingTouches.has(pid)) continue;
+    const timer = setTimeout(() => {
+      pendingTouches.delete(pid);
+      if (quotaBreakerOpen()) return;
+      db()
+        .collection("projects")
+        .doc(String(pid))
+        .update({ activity_at: nowIso() })
+        .catch((e) => {
+          // NOT_FOUND just means the project was deleted meanwhile.
+          noteFirestoreError(e);
+        });
+    }, ACTIVITY_DEBOUNCE_MS);
+    timer.unref?.();
+    pendingTouches.set(pid, timer);
+  }
+}
+
+/**
+ * Child counts per parent via count() aggregations. A count query costs one
+ * read per 1,000 matches, where fetching the children costs one read per
+ * child — `projects.select("*, clips(count)")` used to read every clip.
+ */
+async function countChildren(relation, childOf, parentIds) {
+  const counts = new Map();
+  const ids = [...parentIds];
+  for (let i = 0; i < ids.length; i += 10) {
+    await Promise.all(
+      ids.slice(i, i + 10).map(async (pid) => {
+        const snap = await db().collection(relation).where(childOf, "==", pid).count().get();
+        counts.set(pid, snap.data().count);
+      })
+    );
+  }
+  return counts;
+}
 
 class FirestoreQuery {
   constructor(table) {
@@ -266,7 +318,7 @@ class FirestoreQuery {
     for (const o of this.orderSpecs) q = q.orderBy(o.field, o.ascending ? "asc" : "desc");
 
     const upper =
-      this.rangeTo != null ? this.rangeTo + 1 : this.limitN ?? maxFetch;
+      this.rangeTo != null ? this.rangeTo + 1 : this.limitN ?? (this.singleMode && !this._mutation ? 1 : maxFetch);
     q = q.limit(upper);
 
     const snap = await q.get();
@@ -309,6 +361,11 @@ class FirestoreQuery {
       if (rel?.childOf && !isFkEmbed) {
         // children via <relation>.<childOf> == parent id (count or full embed)
         const parentIds = [...new Set(rows.map((r) => r.id))].filter(Boolean);
+        if (arg === "count") {
+          const counts = await countChildren(relation, rel.childOf, parentIds);
+          for (const row of rows) row[relation] = [{ count: counts.get(row.id) ?? 0 }];
+          return;
+        }
         const chunks = [];
         for (let i = 0; i < parentIds.length; i += 30) {
           chunks.push(parentIds.slice(i, i + 30));
@@ -371,6 +428,25 @@ class FirestoreQuery {
   }
 
   async _run() {
+    if (this._mutation) {
+      // Mutations report failures as { error } like supabase-js; keep that
+      // while the quota breaker is open instead of calling Firestore.
+      if (quotaBreakerOpen()) {
+        return {
+          data: null,
+          error: err("RESOURCE_EXHAUSTED", "Firestore quota exhausted"),
+          status: 503,
+          statusText: "Service Unavailable",
+        };
+      }
+      return this._runInner();
+    }
+    // Reads throw (as before); the guard fails fast while the quota breaker
+    // is open and trips it on RESOURCE_EXHAUSTED.
+    return guardFirestore(() => this._runInner());
+  }
+
+  async _runInner() {
     // Mutations short-circuit the read path.
     if (this._mutation) {
       let result = await this._runMutation();
@@ -455,6 +531,7 @@ class FirestoreQuery {
           await ref.set(doc, { merge: false });
           out.push({ id: ref.id, ...doc });
         }
+        touchProjects(this.table, out);
         const data = Array.isArray(payload) ? out : out[0];
         return { data, error: null, status: 201, statusText: "Created" };
       }
@@ -476,6 +553,7 @@ class FirestoreQuery {
           await db().collection(this.table).doc(id).set(doc, { merge: true });
           out.push({ id, ...doc });
         }
+        touchProjects(this.table, out);
         const data = Array.isArray(payload) ? out : out[0];
         return { data, error: null, status: 201, statusText: "Created" };
       }
@@ -491,6 +569,7 @@ class FirestoreQuery {
           );
         }
         await batch.commit();
+        touchProjects(this.table, rows);
         const data = rows.map((r) => ({ ...r, ...patch }));
         return { data, error: null, status: 200, statusText: "OK" };
       }
@@ -505,9 +584,18 @@ class FirestoreQuery {
           }
           await batch.commit();
         }
+        touchProjects(this.table, rows);
         return { data: rows, error: null, status: 200, statusText: "OK" };
       }
     } catch (e) {
+      if (noteFirestoreError(e)) {
+        return {
+          data: null,
+          error: err("RESOURCE_EXHAUSTED", e.message),
+          status: 503,
+          statusText: "Service Unavailable",
+        };
+      }
       return { data: null, error: err("23505", e.message), status: 400, statusText: "Bad Request" };
     }
   }

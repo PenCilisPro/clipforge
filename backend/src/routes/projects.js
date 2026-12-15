@@ -13,6 +13,7 @@ import { enqueuePipeline } from "../lib/queues.js";
 import { requireAuth } from "../middleware/auth.js";
 import { isProOrAdmin } from "../lib/tiers.js";
 import { ensureMonthlyCredits } from "../lib/credits.js";
+import { cached, getProjectDetail, setProjectDetail } from "../lib/responseCache.js";
 import {
   buildDocx,
   buildMarkdown,
@@ -244,29 +245,32 @@ router.post("/api/projects", requireAuth, async (req, res, next) => {
 });
 
 /**
- * Best clip per project (highest virality score that has a thumbnail), with a
- * short-lived signed thumbnail URL, for the dashboard project cards. Failures
- * are swallowed: a missing cover must never break the project list.
+ * Clip count and cover (best clip with a thumbnail, as a short-lived signed
+ * URL) for every project card, from ONE read of the projects' clips. This
+ * used to read every clip twice per list load: once for the `clips(count)`
+ * embed and once more here for covers. Cover failures are swallowed: a
+ * missing cover must never break the project list.
  */
-async function projectCovers(projects, userId) {
+async function projectStats(projects, userId) {
+  const counts = new Map();
   const covers = new Map();
-  const ids = projects.map((p) => p.id).slice(0, 60);
-  try {
-    const best = new Map();
-    for (let i = 0; i < ids.length; i += 30) {
-      const { data: clips, error } = await supabaseAdmin
-        .from("clips")
-        .select("id, project_id, user_id, virality_score, thumbnail_path")
-        .eq("user_id", userId)
-        .in("project_id", ids.slice(i, i + 30));
-      if (error) throw error;
-      for (const c of clips ?? []) {
-        // Only sign paths inside the caller's own folder.
-        if (typeof c.thumbnail_path !== "string" || !c.thumbnail_path.startsWith(`${userId}/`)) continue;
-        const cur = best.get(c.project_id);
-        if (!cur || (c.virality_score ?? -1) > (cur.virality_score ?? -1)) best.set(c.project_id, c);
-      }
+  const ids = projects.map((p) => p.id).filter(Boolean);
+  const best = new Map();
+  for (let i = 0; i < ids.length; i += 30) {
+    const { data: clips, error } = await supabaseAdmin
+      .from("clips")
+      .select("id, project_id, virality_score, thumbnail_path")
+      .in("project_id", ids.slice(i, i + 30));
+    if (error) throw error;
+    for (const c of clips ?? []) {
+      counts.set(c.project_id, (counts.get(c.project_id) ?? 0) + 1);
+      // Only sign paths inside the caller's own folder.
+      if (typeof c.thumbnail_path !== "string" || !c.thumbnail_path.startsWith(`${userId}/`)) continue;
+      const cur = best.get(c.project_id);
+      if (!cur || (c.virality_score ?? -1) > (cur.virality_score ?? -1)) best.set(c.project_id, c);
     }
+  }
+  try {
     await Promise.all(
       [...best.values()].map(async (c) => {
         const url = await presignGet(r2Key("assets", c.thumbnail_path), 60 * 60).catch(() => null);
@@ -282,21 +286,36 @@ async function projectCovers(projects, userId) {
   } catch (err) {
     console.warn("[projects] cover lookup failed:", err?.message ?? err);
   }
-  return covers;
+  return { counts, covers };
 }
+
+// The list is polled by the notification bell and the mobile app and loaded
+// by the dashboard at the same moment; serve those from one read.
+const PROJECT_LIST_TTL_MS = 20_000;
+// Progress polls read only the project document while nothing changed;
+// clips and jobs are re-read when the change stamp moves, or at least this often.
+const PROJECT_DETAIL_MAX_AGE_MS = 60_000;
 
 router.get("/api/projects", requireAuth, async (req, res, next) => {
   try {
-    const { data, error } = await supabaseAdmin
-      .from("projects")
-      .select("*, clips(count)")
-      .eq("user_id", req.user.id)
-      .order("created_at", { ascending: false });
-    if (error) throw error;
-    const covers = await projectCovers(data ?? [], req.user.id);
-    res.json({
-      projects: (data ?? []).map((p) => ({ ...p, cover: covers.get(p.id) ?? null })),
+    const userId = req.user.id;
+    const body = await cached(userId, "projects:list", PROJECT_LIST_TTL_MS, async () => {
+      const { data, error } = await supabaseAdmin
+        .from("projects")
+        .select("*")
+        .eq("user_id", userId)
+        .order("created_at", { ascending: false });
+      if (error) throw error;
+      const { counts, covers } = await projectStats(data ?? [], userId);
+      return {
+        projects: (data ?? []).map((p) => ({
+          ...p,
+          clips: [{ count: counts.get(p.id) ?? 0 }],
+          cover: covers.get(p.id) ?? null,
+        })),
+      };
     });
+    res.json(body);
   } catch (err) {
     next(err);
   }
@@ -304,13 +323,30 @@ router.get("/api/projects", requireAuth, async (req, res, next) => {
 
 router.get("/api/projects/:id", requireAuth, async (req, res, next) => {
   try {
+    const userId = req.user.id;
+    const projectId = req.params.id;
+    // One document read answers most progress polls: if the project's change
+    // stamp hasn't moved, its clips and jobs haven't either.
+    const { data: head, error: headError } = await supabaseAdmin
+      .from("projects")
+      .select("*")
+      .eq("id", projectId)
+      .eq("user_id", userId)
+      .single();
+    if (headError || !head) return res.status(404).json({ error: "Project not found" });
+    const stamp = `${head.updated_at ?? ""}|${head.activity_at ?? ""}`;
+    const hit = getProjectDetail(projectId, userId, stamp, PROJECT_DETAIL_MAX_AGE_MS);
+    if (hit) return res.json({ project: { ...head, clips: hit.clips, jobs: hit.jobs } });
+
     const { data: project, error } = await supabaseAdmin
       .from("projects")
       .select("*, clips(*), jobs(*)")
-      .eq("id", req.params.id)
-      .eq("user_id", req.user.id)
+      .eq("id", projectId)
+      .eq("user_id", userId)
       .single();
     if (error) return res.status(404).json({ error: "Project not found" });
+    const freshStamp = `${project.updated_at ?? ""}|${project.activity_at ?? ""}`;
+    setProjectDetail(projectId, userId, freshStamp, project.clips ?? [], project.jobs ?? []);
     res.json({ project });
   } catch (err) {
     next(err);

@@ -2,6 +2,8 @@ import { getAuth } from "firebase-admin/auth";
 import { db } from "../lib/firebase.js";
 import { env } from "../config/env.js";
 import { PAID_PLANS } from "../lib/tiers.js";
+import { noteFirestoreError, quotaBreakerOpen } from "../lib/quota.js";
+import { invalidateUser } from "../lib/responseCache.js";
 
 /**
  * Verifies the Firebase ID token from the Authorization header, ensures a
@@ -58,6 +60,7 @@ function remember(map, uid) {
 export function forgetUser(uid) {
   revocationCheckedAt.delete(uid);
   profileSyncedAt.delete(uid);
+  invalidateUser(uid);
 }
 
 function withTimeout(promise, ms, label) {
@@ -165,7 +168,9 @@ export async function requireAuth(req, res, next) {
   // the doc exists and the claims match, so re-reading them on every request
   // only added a Firestore round trip to every API call.
   const syncedAt = profileSyncedAt.get(uid) ?? 0;
-  if (Date.now() - syncedAt >= PROFILE_SYNC_TTL_MS) try {
+  // While Firestore is out of quota the sync can only fail (it used to burn
+  // the full 8 s deadline on every request), so skip it until it recovers.
+  if (Date.now() - syncedAt >= PROFILE_SYNC_TTL_MS && !quotaBreakerOpen()) try {
     await withTimeout(
       (async () => {
         const ref = db().collection("profiles").doc(uid);
@@ -216,9 +221,16 @@ export async function requireAuth(req, res, next) {
       "profile sync"
     );
   } catch (e) {
+    noteFirestoreError(e);
     console.error("[auth] profile sync failed:", e.message);
   }
 
   req.user = { id: uid, email };
+  // Any write by this user drops their cached API responses, before and
+  // after the handler runs, so they never read back their own stale data.
+  if (req.method !== "GET" && req.method !== "HEAD" && req.method !== "OPTIONS") {
+    invalidateUser(uid);
+    res.on("finish", () => invalidateUser(uid));
+  }
   next();
 }

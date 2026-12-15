@@ -12,7 +12,7 @@ export default function Home() {
   const [query, setQuery] = useState("");
   const { data, error, loading, refreshing, refresh } = useApi<{ projects: Project[] }>(
     "/api/projects",
-    { pollMs: 6000, shouldPoll: (d) => d.projects.some(isProjectBusy) }
+    { pollMs: 10000, shouldPoll: (d) => d.projects.some(isProjectBusy) }
   );
 
   const projects = useMemo(() => {

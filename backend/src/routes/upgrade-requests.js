@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { supabaseAdmin } from "../lib/supabase.js";
 import { requireAuth } from "../middleware/auth.js";
+import { cached } from "../lib/responseCache.js";
 import { isProOrAdmin } from "../lib/tiers.js";
 
 const router = Router();
@@ -45,14 +46,18 @@ const requestSchema = z.object({
 
 router.get("/api/upgrade-requests", requireAuth, async (req, res, next) => {
   try {
-    const { data, error } = await supabaseAdmin
-      .from("upgrade_requests")
-      .select("id, status, admin_note, reviewed_at, created_at")
-      .eq("user_id", req.user.id)
-      .order("created_at", { ascending: false })
-      .limit(5);
-    if (error) throw error;
-    res.json({ requests: data ?? [] });
+    const userId = req.user.id;
+    const body = await cached(userId, "upgrade-requests", 60_000, async () => {
+      const { data, error } = await supabaseAdmin
+        .from("upgrade_requests")
+        .select("id, status, admin_note, reviewed_at, created_at")
+        .eq("user_id", userId)
+        .order("created_at", { ascending: false })
+        .limit(5);
+      if (error) throw error;
+      return { requests: data ?? [] };
+    });
+    res.json(body);
   } catch (err) {
     next(err);
   }
