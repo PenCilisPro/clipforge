@@ -17,6 +17,10 @@
  * that is out of quota. The cool-down doubles while the quota stays gone
  * (30 s → 5 min) and resets on the first successful call.
  *
+ * The SDK's own stream retries (queries, document reads) also retry
+ * RESOURCE_EXHAUSTED and ignore this config; firebase.js marks quota errors
+ * permanent there.
+ *
  * Kept byte-identical in backend/src/lib and worker/src/lib.
  */
 
@@ -117,11 +121,45 @@ export function noteFirestoreSuccess() {
   }
 }
 
-/** Run a Firestore operation behind the breaker. */
-export async function guardFirestore(fn) {
+export class FirestoreTimeoutError extends Error {
+  constructor(ms) {
+    super("The database didn't answer in time. Please try again in a moment.");
+    this.name = "FirestoreTimeoutError";
+    this.code = "FIRESTORE_TIMEOUT";
+    this.status = 503;
+    this.expose = true;
+    this.timeoutMs = ms;
+  }
+}
+
+/**
+ * Reject after `ms` if the call hasn't settled. The call itself keeps
+ * running; if it later fails with a quota error, the catch in guardFirestore
+ * still trips the breaker.
+ */
+function withTimeout(promise, ms) {
+  if (!ms || ms <= 0) return promise;
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new FirestoreTimeoutError(ms)), ms);
+    timer.unref?.();
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * Run a Firestore operation behind the breaker. With `timeoutMs`, a call
+ * that hangs (a stuck gRPC channel, a cold start that never connects) fails
+ * with a 503 instead of holding the request open.
+ */
+export async function guardFirestore(fn, { timeoutMs = 0 } = {}) {
   assertFirestoreAvailable();
+  const call = Promise.resolve().then(fn);
+  // A late failure after a timeout must still be counted, and must not
+  // surface as an unhandledRejection.
+  call.catch((err) => noteFirestoreError(err));
   try {
-    const out = await fn();
+    const out = await withTimeout(call, timeoutMs);
     noteFirestoreSuccess();
     return out;
   } catch (err) {

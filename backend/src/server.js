@@ -1,3 +1,6 @@
+// Must run before any route is registered: sends rejected async handlers
+// to the error middleware (Express 4 drops them otherwise).
+import "./lib/asyncErrors.js";
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
