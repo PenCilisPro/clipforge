@@ -42,8 +42,11 @@ function initAdmin() {
  * Queries and document reads are gRPC streams, and the Firestore SDK retries
  * those itself (up to 5 tries, about 9 s of backoff) on any code its built-in
  * retry table lists, which includes RESOURCE_EXHAUSTED. The clientConfig
- * below doesn't reach that path. Mark quota errors as permanent so the first
- * call after a restart fails in well under a second, not after 9 to 10 s.
+ * below doesn't reach that path. Mark quota errors as permanent, for every
+ * call, so they come back in well under a second instead of after 9 to 10 s.
+ * Waiting out a quota error is the breaker's job in quota.js: it opens on the
+ * first one and holds every call back for 30 s to 5 min, which a few seconds
+ * of SDK backoff can't do better. Other codes (UNAVAILABLE, ...) still retry.
  */
 function makeQuotaErrorsPermanent() {
   try {
