@@ -3,6 +3,10 @@ import { Filter } from "firebase-admin/firestore";
 import { db } from "./firebase.js";
 import { guardFirestore, noteFirestoreError, quotaBreakerOpen } from "./quota.js";
 
+// API reads fail with a 503 after this long instead of holding the request
+// open on a stuck Firestore channel. Worker reads have no such bound.
+const READ_TIMEOUT_MS = Number(process.env.FIRESTORE_READ_TIMEOUT_MS ?? 6000);
+
 /**
  * Supabase-compatible query shim over Cloud Firestore.
  *
@@ -443,7 +447,7 @@ class FirestoreQuery {
     }
     // Reads throw (as before); the guard fails fast while the quota breaker
     // is open and trips it on RESOURCE_EXHAUSTED.
-    return guardFirestore(() => this._runInner());
+    return guardFirestore(() => this._runInner(), { timeoutMs: READ_TIMEOUT_MS });
   }
 
   async _runInner() {

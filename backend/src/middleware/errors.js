@@ -6,6 +6,8 @@ export function notFound(req, res) {
 
 // eslint-disable-next-line no-unused-vars
 export function errorHandler(err, req, res, next) {
+  // A handler that already started its response can only be cut off.
+  if (res.headersSent) return next(err);
   // Firestore out of quota: answer 503 with a readable message and a
   // Retry-After instead of a 500 and a full gRPC stack trace per request.
   if (isQuotaError(err)) {
@@ -17,7 +19,11 @@ export function errorHandler(err, req, res, next) {
       code: "quota_exhausted",
     });
   }
-  console.error("[error]", err);
+  if (err?.code === "FIRESTORE_TIMEOUT") {
+    console.error(`[error] ${req.method} ${req.path}: Firestore didn't answer within ${err.timeoutMs} ms`);
+  } else {
+    console.error("[error]", err);
+  }
   const status = err.status ?? 500;
   res.status(status).json({
     error: err.expose ? err.message : "Internal server error",
