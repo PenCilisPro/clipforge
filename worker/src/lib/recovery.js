@@ -5,6 +5,7 @@ import { env } from "./env.js";
 import { supabaseAdmin } from "./supabase.js";
 import { insertJobRow, setJobStatus, setProjectStatus, reconcileProjectDone } from "./jobs.js";
 import { getRender } from "./renderProvider.js";
+import { quotaBreakerOpen } from "./quota.js";
 
 /**
  * Queue recovery. Redis here is ephemeral (in-container, wiped on every
@@ -126,11 +127,12 @@ async function resumeStrandedPipelines() {
   // Only resume projects that are actually still pending/processing.
   const projectIds = [...new Set(stranded.map((j) => j.project_id).filter(Boolean))];
   const resumable = new Set();
-  if (projectIds.length) {
+  // Firestore "in" takes at most 30 values per query.
+  for (let i = 0; i < projectIds.length; i += 30) {
     const { data: projects, error: projError } = await supabaseAdmin
       .from("projects")
       .select("id, status")
-      .in("id", projectIds);
+      .in("id", projectIds.slice(i, i + 30));
     if (projError) {
       console.error("[recovery] projects query failed:", projError.message);
       return;
@@ -141,9 +143,18 @@ async function resumeStrandedPipelines() {
   }
 
   let resumed = 0;
+  let closed = 0;
   for (const job of stranded) {
     if (live.jobRowIds.has(job.id)) continue; // still queued/active in BullMQ
-    if (!resumable.has(job.project_id)) continue;
+    if (!resumable.has(job.project_id)) {
+      // Its project is done, failed or deleted, so this row can never be
+      // resumed. Left "queued"/"active" it was re-read by every pass, forever
+      // (12 passes an hour, per orphan). Close it so it drops out of the query.
+      await setJobStatus(job.id, "failed", "Pipeline job was lost and its project is no longer processing.")
+        .then(() => closed++)
+        .catch((e) => console.error(`[recovery] could not close orphan job ${job.id}:`, e.message));
+      continue;
+    }
     try {
       if (Date.now() - new Date(job.created_at).getTime() > 24 * 60 * 60 * 1000) {
         // Too old to be safe — fail it loudly instead of looping forever.
@@ -171,6 +182,7 @@ async function resumeStrandedPipelines() {
     }
   }
   if (resumed > 0) console.log(`[recovery] re-enqueued ${resumed} stranded pipeline job(s)`);
+  if (closed > 0) console.log(`[recovery] closed ${closed} orphan pipeline job row(s)`);
 }
 
 async function failLostWebhookRenders() {
@@ -277,6 +289,11 @@ export function startRecovery() {
 
   // Main loop: every 5 minutes (was 1 minute — cuts DB read burn ~5x).
   const timer = setInterval(() => {
+    // Firestore is out of quota: every pass would only fail. Skip until it's back.
+    if (quotaBreakerOpen()) {
+      console.warn("[recovery] skipped: Firestore quota exhausted");
+      return;
+    }
     reenqueueStrandedRenders(30 * 60 * 1000).catch((e) =>
       console.error("[recovery] periodic pass failed:", e.message)
     );

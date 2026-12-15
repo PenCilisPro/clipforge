@@ -35,7 +35,7 @@ export default function ProjectScreen() {
   const { data, error, loading, refreshing, refresh } = useApi<{ project: Project }>(
     `/api/projects/${id}`,
     {
-      pollMs: 4000,
+      pollMs: 8000,
       shouldPoll: ({ project }) =>
         isProjectBusy(project) || ((project.clips as Clip[]) ?? []).some(isClipBusy),
     }

@@ -1,6 +1,7 @@
 import { cert, getApps, initializeApp } from "firebase-admin/app";
 import { getFirestore, Filter, FieldValue } from "firebase-admin/firestore";
 import { readFileSync } from "node:fs";
+import { FIRESTORE_CLIENT_CONFIG } from "./quota.js";
 import { env } from "../config/env.js";
 
 /**
@@ -41,6 +42,14 @@ export function db() {
   if (!_db) {
     initAdmin();
     _db = getFirestore();
+    // Stop the client retrying RESOURCE_EXHAUSTED for ~17 s per call: a quota
+    // error must come back at once so the breaker in quota.js can trip.
+    // firebase-admin drops unknown settings, so merge it in before first use.
+    try {
+      _db.settings({ clientConfig: FIRESTORE_CLIENT_CONFIG });
+    } catch (e) {
+      console.warn("[firebase] could not apply Firestore retry config:", e.message);
+    }
   }
   return _db;
 }

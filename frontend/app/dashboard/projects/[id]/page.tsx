@@ -352,16 +352,20 @@ export default function ProjectDetailPage() {
     // slow render requests piled up server-side (observed: single GETs
     // sitting 310-519s in a hung Firebase call, tokens expiring in queue,
     // 401 storms + gateway "CORS" errors). Now: one request in flight, a
-    // hard 20s abort, and 5s → 10s → 20s → 30s backoff while the backend
-    // struggles, resetting to 5s on the first healthy answer.
+    // hard 20s abort, and 8s → 15s → 30s → 60s backoff while the backend
+    // struggles, resetting to 8s on the first healthy answer. No polling
+    // while the tab is hidden: each poll costs database reads.
     let pollCancelled = false;
     let pollMisses = 0;
-    const pollDelays = [5000, 10000, 20000, 30000];
+    const pollDelays = [8000, 15000, 30000, 60000];
     let pollHandle: ReturnType<typeof setTimeout> | undefined;
 
     const pollOnce = async () => {
       if (pollCancelled) return;
-      if (statusRef.current === "pending" || statusRef.current === "processing") {
+      if (
+        document.visibilityState === "visible" &&
+        (statusRef.current === "pending" || statusRef.current === "processing")
+      ) {
         try {
           const { project: fresh } = await apiFetch<{
             project: Project & { clips?: Clip[]; jobs?: Job[] };

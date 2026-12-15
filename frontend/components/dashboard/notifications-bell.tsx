@@ -66,12 +66,27 @@ export function NotificationsBell() {
   }
 
   // Poll while mounted so a render finishing elsewhere updates the badge —
-  // the badge used to go stale until a full page reload.
+  // the badge used to go stale until a full page reload. Every poll loads the
+  // whole project list, so it runs every 5 minutes and only while the tab is
+  // visible (it was every minute in every open tab, visible or not, which was
+  // most of the app's Firestore reads). Coming back to the tab refreshes it.
   useEffect(() => {
     const id = setInterval(() => {
-      void load();
-    }, 60_000);
-    return () => clearInterval(id);
+      if (document.visibilityState === "visible") void load();
+    }, 5 * 60_000);
+    let hiddenAt = 0;
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        hiddenAt = Date.now();
+      } else if (hiddenAt && Date.now() - hiddenAt > 60_000) {
+        void load();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [load]);
 
   // Dismiss on outside click.
