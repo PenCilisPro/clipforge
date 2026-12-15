@@ -53,7 +53,11 @@ function makeQuotaErrorsPermanent() {
     const fromAdmin = createRequire(createRequire(import.meta.url).resolve("firebase-admin/firestore"));
     const util = fromAdmin("@google-cloud/firestore/build/src/util.js");
     const original = util.isPermanentRpcError;
-    if (typeof original !== "function" || original.__clipforgeQuota) return;
+    if (original?.__clipforgeQuota) return;
+    if (typeof original !== "function") {
+      console.warn("[firebase] Firestore SDK has no isPermanentRpcError; quota errors will be retried by the SDK");
+      return;
+    }
     const patched = (err, methodName) => err?.code === 8 || original(err, methodName);
     patched.__clipforgeQuota = true;
     util.isPermanentRpcError = patched;

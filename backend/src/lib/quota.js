@@ -134,8 +134,8 @@ export class FirestoreTimeoutError extends Error {
 
 /**
  * Reject after `ms` if the call hasn't settled. The call itself keeps
- * running; if it later fails with a quota error, the catch in guardFirestore
- * still trips the breaker.
+ * running; if it later fails with a quota error, the handler guardFirestore
+ * attaches to the call itself (not its catch block) still trips the breaker.
  */
 function withTimeout(promise, ms) {
   if (!ms || ms <= 0) return promise;
@@ -154,7 +154,13 @@ function withTimeout(promise, ms) {
  */
 export async function guardFirestore(fn, { timeoutMs = 0 } = {}) {
   assertFirestoreAvailable();
-  const call = Promise.resolve().then(fn);
+  // Start fn synchronously, as before, and turn a sync throw into a rejection.
+  let call;
+  try {
+    call = Promise.resolve(fn());
+  } catch (err) {
+    call = Promise.reject(err);
+  }
   // A late failure after a timeout must still be counted, and must not
   // surface as an unhandledRejection.
   call.catch((err) => noteFirestoreError(err));
