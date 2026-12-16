@@ -224,26 +224,54 @@ export default function ProjectDetailPage() {
     // (the poll loop above covers updates otherwise). The Firestore listener
     // transport is the source of the "INTERNAL ASSERTION FAILED" spam, so
     // only spin it up when it's actually needed, and never re-subscribe.
+    // Every listener calls back on its first snapshot and on each change, and
+    // a running job writes progress often. Fold callbacks that land close
+    // together into one load(), so three listeners starting, or a burst of
+    // progress writes, cost one reload instead of one each.
+    let reloadTimer: ReturnType<typeof setTimeout> | undefined;
+    // Set by the cleanup below. A backend request still in flight when the
+    // page unmounts must not start listeners or reloads afterwards.
+    let unmounted = false;
+    const reloadSoon = () => {
+      if (reloadTimer || unmounted) return;
+      reloadTimer = setTimeout(() => {
+        reloadTimer = undefined;
+        load();
+      }, 1000);
+    };
+
     const maybeSubscribeRealtime = () => {
-      if (backendOkRef.current || channel) return;
+      if (unmounted || backendOkRef.current || channel) return;
       channel = supabase
         .channel(`project-${projectId}`)
         .on(
           "postgres_changes",
           { event: "*", schema: "public", table: "jobs", filter: `project_id=eq.${projectId}` },
-          () => load()
+          reloadSoon
         )
         .on(
           "postgres_changes",
           { event: "*", schema: "public", table: "clips", filter: `project_id=eq.${projectId}` },
-          () => load()
+          reloadSoon
         )
         .on(
           "postgres_changes",
           { event: "UPDATE", schema: "public", table: "projects", filter: `id=eq.${projectId}` },
-          () => load()
+          reloadSoon
         )
         .subscribe();
+    };
+
+    // The listeners are only a stand-in while the backend is down. Once it
+    // answers again, drop them: each one keeps billing a read for every job
+    // or clip change and calls load() again, which repeats the backend's own
+    // reads of the project, its clips and its jobs. The poll loop below
+    // covers progress from then on. A reload a listener already queued still
+    // runs: the change it saw may have landed after this backend answer.
+    const dropRealtime = () => {
+      if (!channel) return;
+      supabase.removeChannel(channel);
+      channel = null;
     };
 
     async function load() {
@@ -265,6 +293,7 @@ export default function ProjectDetailPage() {
           setJobs(project.jobs ?? []);
           gotProject = true;
           backendOkRef.current = true;
+          dropRealtime();
         }
       } catch (err) {
         backendErr = err;
@@ -371,6 +400,8 @@ export default function ProjectDetailPage() {
             project: Project & { clips?: Clip[]; jobs?: Job[] };
           }>(`/api/projects/${projectId}`, { timeoutMs: 20000 });
           pollMisses = 0;
+          backendOkRef.current = true;
+          dropRealtime();
           if (fresh) {
             statusRef.current = fresh.status;
             setProject(fresh);
@@ -390,8 +421,10 @@ export default function ProjectDetailPage() {
 
     return () => {
       pollCancelled = true;
+      unmounted = true;
       unsub();
       if (pollHandle) clearTimeout(pollHandle);
+      if (reloadTimer) clearTimeout(reloadTimer);
       if (channel) supabase.removeChannel(channel);
     };
   }, [projectId, reloadKey]);

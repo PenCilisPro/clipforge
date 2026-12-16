@@ -38,6 +38,13 @@ import {
  * user's rows, so page queries that relied on RLS filtering keep working.
  */
 
+/** "project_id=eq.abc" -> { field: "project_id", value: "abc" }; anything else -> undefined. */
+function parseEqFilter(filter: unknown): { field: string; value: string } | undefined {
+  if (typeof filter !== "string") return undefined;
+  const m = /^([A-Za-z_][A-Za-z0-9_]*)=eq\.(.+)$/.exec(filter.trim());
+  return m ? { field: m[1], value: m[2] } : undefined;
+}
+
 // Collections where RLS filtered rows by user_id — the shim injects that
 // filter client-side so Firestore security rules (which require it in the
 // query itself) are satisfied.
@@ -440,7 +447,7 @@ function createClient() {
     },
 
     channel(name: string) {
-      const listeners: { table: string; cb: () => void }[] = [];
+      const listeners: { table: string; filter?: { field: string; value: string }; cb: () => void }[] = [];
       const unsubs: (() => void)[] = [];
       let removed = false;
       return {
@@ -449,7 +456,12 @@ function createClient() {
           opts: { table?: string; event?: string; schema?: string; filter?: unknown },
           cb: () => void
         ) {
-          if (opts?.table) listeners.push({ table: opts.table, cb });
+          // Honour the supabase-style `filter: "field=eq.value"`. Without it a
+          // listener watched every one of the user's docs in the table, and
+          // Firestore bills one read per matching doc each time a listener
+          // starts (and again on reconnect), so a project page re-read all of
+          // the user's jobs, clips and projects instead of one project's.
+          if (opts?.table) listeners.push({ table: opts.table, filter: parseEqFilter(opts.filter), cb });
           return this;
         },
         subscribe() {
@@ -471,10 +483,17 @@ function createClient() {
             if (removed) return;
             const user = auth.currentUser;
             const uid = user?.uid;
-            for (const { table, cb } of listeners) {
-              const q = !uid || !USER_SCOPED.has(table)
-                ? collection(firestore, table)
-                : fsQuery(collection(firestore, table), where("user_id", "==", uid));
+            for (const { table, filter, cb } of listeners) {
+              const scope: ReturnType<typeof where>[] = [];
+              if (uid && USER_SCOPED.has(table)) scope.push(where("user_id", "==", uid));
+              if (filter) {
+                scope.push(
+                  filter.field === "id"
+                    ? where(documentId(), "==", filter.value)
+                    : where(filter.field, "==", filter.value)
+                );
+              }
+              const q = scope.length ? fsQuery(collection(firestore, table), ...scope) : collection(firestore, table);
               // Always pass an error callback: without one, a permission-
               // denied or network error escalates into an uncaught
               // "INTERNAL ASSERTION FAILED: Unexpected state" that kills
