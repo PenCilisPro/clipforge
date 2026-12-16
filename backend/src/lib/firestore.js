@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Filter } from "firebase-admin/firestore";
 import { db } from "./firebase.js";
+import { noteCount, noteReads } from "./readMeter.js";
 import { guardFirestore, noteFirestoreError, quotaBreakerOpen } from "./quota.js";
 
 // API reads fail with a 503 after this long instead of holding the request
@@ -178,6 +179,7 @@ async function countChildren(relation, childOf, parentIds) {
     await Promise.all(
       ids.slice(i, i + 10).map(async (pid) => {
         const snap = await db().collection(relation).where(childOf, "==", pid).count().get();
+        noteCount(relation, snap.data().count);
         counts.set(pid, snap.data().count);
       })
     );
@@ -326,6 +328,7 @@ class FirestoreQuery {
     q = q.limit(upper);
 
     const snap = await q.get();
+    noteReads(foreignTable ?? this.table, snap.size);
     let rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     if (this.rangeFrom != null) rows = rows.slice(this.rangeFrom);
     return rows;
@@ -337,6 +340,7 @@ class FirestoreQuery {
     if (constraints.length === 1) q = q.where(constraints[0]);
     else if (constraints.length > 1) q = q.where(Filter.and(...constraints));
     const snap = await q.count().get();
+    noteCount(foreignTable ?? this.table, snap.data().count);
     return snap.data().count;
   }
 
@@ -379,6 +383,7 @@ class FirestoreQuery {
         for (const chunk of chunks) {
           const q = db().collection(relation).where(rel.childOf, "in", chunk);
           const snap = await q.get();
+          noteReads(relation, snap.size);
           for (const d of snap.docs) {
             const pid = d.data()[rel.childOf];
             counts.set(pid, (counts.get(pid) ?? 0) + 1);
@@ -414,6 +419,7 @@ class FirestoreQuery {
             .collection(relation)
             .where("__name__", "in", fkIds.slice(i, i + 30))
             .get();
+          noteReads(relation, snap.size);
           for (const d of snap.docs) byId.set(d.id, { id: d.id, ...d.data() });
         }
         for (const row of rows) {

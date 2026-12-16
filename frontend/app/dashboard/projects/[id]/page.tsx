@@ -246,6 +246,17 @@ export default function ProjectDetailPage() {
         .subscribe();
     };
 
+    // The listeners are only a stand-in while the backend is down. Once it
+    // answers again, drop them: each one keeps billing a read for every job
+    // or clip change and calls load() again, which repeats the backend's own
+    // reads of the project, its clips and its jobs. The poll loop below
+    // covers progress from then on.
+    const dropRealtime = () => {
+      if (!channel) return;
+      supabase.removeChannel(channel);
+      channel = null;
+    };
+
     async function load() {
       // Primary path: one backend round trip returns the project, its clips
       // AND its jobs. This doesn't share a transport with the Firestore
@@ -265,6 +276,7 @@ export default function ProjectDetailPage() {
           setJobs(project.jobs ?? []);
           gotProject = true;
           backendOkRef.current = true;
+          dropRealtime();
         }
       } catch (err) {
         backendErr = err;
@@ -371,6 +383,8 @@ export default function ProjectDetailPage() {
             project: Project & { clips?: Clip[]; jobs?: Job[] };
           }>(`/api/projects/${projectId}`, { timeoutMs: 20000 });
           pollMisses = 0;
+          backendOkRef.current = true;
+          dropRealtime();
           if (fresh) {
             statusRef.current = fresh.status;
             setProject(fresh);
