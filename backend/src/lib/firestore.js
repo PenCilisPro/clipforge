@@ -617,6 +617,7 @@ async function deductCredits(userId, amount) {
   let result = null;
   await db().runTransaction(async (tx) => {
     const snap = await tx.get(ref);
+    noteReads("profiles", 1); // per attempt: a retried transaction reads again
     const current = Number(snap.data()?.credits_remaining ?? 0);
     if (!snap.exists || current < amount) return;
     const remaining = current - amount;

@@ -229,8 +229,11 @@ export default function ProjectDetailPage() {
     // together into one load(), so three listeners starting, or a burst of
     // progress writes, cost one reload instead of one each.
     let reloadTimer: ReturnType<typeof setTimeout> | undefined;
+    // Set by the cleanup below. A backend request still in flight when the
+    // page unmounts must not start listeners or reloads afterwards.
+    let unmounted = false;
     const reloadSoon = () => {
-      if (reloadTimer) return;
+      if (reloadTimer || unmounted) return;
       reloadTimer = setTimeout(() => {
         reloadTimer = undefined;
         load();
@@ -238,7 +241,7 @@ export default function ProjectDetailPage() {
     };
 
     const maybeSubscribeRealtime = () => {
-      if (backendOkRef.current || channel) return;
+      if (unmounted || backendOkRef.current || channel) return;
       channel = supabase
         .channel(`project-${projectId}`)
         .on(
@@ -263,10 +266,9 @@ export default function ProjectDetailPage() {
     // answers again, drop them: each one keeps billing a read for every job
     // or clip change and calls load() again, which repeats the backend's own
     // reads of the project, its clips and its jobs. The poll loop below
-    // covers progress from then on.
+    // covers progress from then on. A reload a listener already queued still
+    // runs: the change it saw may have landed after this backend answer.
     const dropRealtime = () => {
-      if (reloadTimer) clearTimeout(reloadTimer);
-      reloadTimer = undefined;
       if (!channel) return;
       supabase.removeChannel(channel);
       channel = null;
@@ -419,6 +421,7 @@ export default function ProjectDetailPage() {
 
     return () => {
       pollCancelled = true;
+      unmounted = true;
       unsub();
       if (pollHandle) clearTimeout(pollHandle);
       if (reloadTimer) clearTimeout(reloadTimer);
