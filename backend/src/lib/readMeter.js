@@ -46,9 +46,9 @@ export function flush() {
   if (!window.size) return;
   const parts = [...window.entries()].sort((a, b) => b[1] - a[1]);
   const sum = parts.reduce((s, [, n]) => s + n, 0);
-  const mins = Math.round(INTERVAL_MS / 60_000);
+  const span = INTERVAL_MS % 60_000 === 0 ? `${INTERVAL_MS / 60_000} min` : `${Math.round(INTERVAL_MS / 1000)} s`;
   console.log(
-    `[reads] last ${mins} min: ${parts.map(([c, n]) => `${c} ${n}`).join(", ")} · total ${sum} (since start ${total.toLocaleString("en-US")})`
+    `[reads] last ${span}: ${parts.map(([c, n]) => `${c} ${n}`).join(", ")} · total ${sum} (since start ${total.toLocaleString("en-US")})`
   );
   window = new Map();
 }

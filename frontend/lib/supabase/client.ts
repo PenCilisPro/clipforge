@@ -494,10 +494,6 @@ function createClient() {
                 );
               }
               const q = scope.length ? fsQuery(collection(firestore, table), ...scope) : collection(firestore, table);
-              // The first snapshot is the current state, which the page has
-              // just loaded; calling back on it made every listener trigger
-              // one more full reload. Only call back on later changes.
-              let initial = true;
               // Always pass an error callback: without one, a permission-
               // denied or network error escalates into an uncaught
               // "INTERNAL ASSERTION FAILED: Unexpected state" that kills
@@ -505,13 +501,7 @@ function createClient() {
               unsubs.push(
                 onSnapshot(
                   q,
-                  () => {
-                    if (initial) {
-                      initial = false;
-                      return;
-                    }
-                    cb();
-                  },
+                  () => cb(),
                   (err) => console.warn(`[realtime] ${table} listener error:`, err.message)
                 )
               );

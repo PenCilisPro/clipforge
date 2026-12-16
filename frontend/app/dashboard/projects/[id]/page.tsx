@@ -224,6 +224,19 @@ export default function ProjectDetailPage() {
     // (the poll loop above covers updates otherwise). The Firestore listener
     // transport is the source of the "INTERNAL ASSERTION FAILED" spam, so
     // only spin it up when it's actually needed, and never re-subscribe.
+    // Every listener calls back on its first snapshot and on each change, and
+    // a running job writes progress often. Fold callbacks that land close
+    // together into one load(), so three listeners starting, or a burst of
+    // progress writes, cost one reload instead of one each.
+    let reloadTimer: ReturnType<typeof setTimeout> | undefined;
+    const reloadSoon = () => {
+      if (reloadTimer) return;
+      reloadTimer = setTimeout(() => {
+        reloadTimer = undefined;
+        load();
+      }, 1000);
+    };
+
     const maybeSubscribeRealtime = () => {
       if (backendOkRef.current || channel) return;
       channel = supabase
@@ -231,17 +244,17 @@ export default function ProjectDetailPage() {
         .on(
           "postgres_changes",
           { event: "*", schema: "public", table: "jobs", filter: `project_id=eq.${projectId}` },
-          () => load()
+          reloadSoon
         )
         .on(
           "postgres_changes",
           { event: "*", schema: "public", table: "clips", filter: `project_id=eq.${projectId}` },
-          () => load()
+          reloadSoon
         )
         .on(
           "postgres_changes",
           { event: "UPDATE", schema: "public", table: "projects", filter: `id=eq.${projectId}` },
-          () => load()
+          reloadSoon
         )
         .subscribe();
     };
@@ -252,6 +265,8 @@ export default function ProjectDetailPage() {
     // reads of the project, its clips and its jobs. The poll loop below
     // covers progress from then on.
     const dropRealtime = () => {
+      if (reloadTimer) clearTimeout(reloadTimer);
+      reloadTimer = undefined;
       if (!channel) return;
       supabase.removeChannel(channel);
       channel = null;
@@ -406,6 +421,7 @@ export default function ProjectDetailPage() {
       pollCancelled = true;
       unsub();
       if (pollHandle) clearTimeout(pollHandle);
+      if (reloadTimer) clearTimeout(reloadTimer);
       if (channel) supabase.removeChannel(channel);
     };
   }, [projectId, reloadKey]);
