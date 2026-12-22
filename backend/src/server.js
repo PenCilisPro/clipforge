@@ -2,13 +2,11 @@
 // to the error middleware (Express 4 drops them otherwise).
 import "./lib/asyncErrors.js";
 import express from "express";
-import cors from "cors";
 import helmet from "helmet";
-import morgan from "morgan";
-import rateLimit from "express-rate-limit";
 
 import { env, assertCriticalEnv } from "./config/env.js";
 import { notFound, errorHandler } from "./middleware/errors.js";
+import { apiLimiter, corsPolicy, limitBodyShape, noStore, requestLog } from "./middleware/security.js";
 import healthRoutes from "./routes/health.js";
 import meRoutes from "./routes/me.js";
 import projectRoutes from "./routes/projects.js";
@@ -33,38 +31,20 @@ assertCriticalEnv();
 
 const app = express();
 
-// Northflank assigns *.code.run preview domains to services; the exact
-// frontend host can change when a service is recreated, and the CORS check
-// must not depend on FRONTEND_URL being perfectly in sync with it.
-const codeRunOrigin = /^https:\/\/[a-z0-9-]+\.code\.run$/;
-
-// Vercel serves the frontend on per-deployment and branch aliases
-// (e.g. clipforge-frontend-dv9whg4kh-<team>.vercel.app) that cannot be
-// enumerated in FRONTEND_URL, so allow any *.vercel.app host the same way.
-const vercelAppOrigin = /^https:\/\/[a-z0-9-]+\.vercel\.app$/;
-
 app.set("trust proxy", 1);
 app.use(helmet());
-app.use(
-  cors({
-    origin: (origin, cb) =>
-      cb(null, !origin || env.frontendUrls.includes(origin) || codeRunOrigin.test(origin) || vercelAppOrigin.test(origin)),
-    credentials: true,
-  })
-);
+app.use(corsPolicy);
+app.use(requestLog);
+app.use(noStore);
+// Before the body is read. Render callbacks carry their own secret and arrive
+// in bursts from one address, so they are not counted.
+app.use((req, res, next) => (req.path.startsWith("/webhooks/") ? next() : apiLimiter(req, res, next)));
 app.use(express.json({ limit: "1mb" }));
-app.use(morgan("tiny"));
+app.use(limitBodyShape);
 
 // Webhook receiver must come before any auth middleware.
 app.use(renderWebhook);
 
-const apiLimiter = rateLimit({
-  windowMs: 60 * 1000,
-  limit: 120,
-  standardHeaders: "draft-7",
-});
-
-app.use(apiLimiter);
 app.use(healthRoutes);
 app.use(meRoutes);
 app.use(projectRoutes);
@@ -86,5 +66,5 @@ app.use(errorHandler);
 
 app.listen(env.port, () => {
   console.log(`[clipforge-api] listening on :${env.port}`);
-  console.log(`[clipforge-api] CORS origins: ${env.frontendUrls.join(", ")} + *.code.run + *.vercel.app`);
+  console.log(`[clipforge-api] CORS origins: ${env.frontendUrls.join(", ")} + this project's Vercel and Northflank frontends`);
 });

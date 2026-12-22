@@ -2,6 +2,8 @@ import { Router } from "express";
 import { z } from "zod";
 import { supabaseAdmin } from "../lib/supabase.js";
 import { requireAuth } from "../middleware/auth.js";
+import { perUser } from "../middleware/security.js";
+import { isOwnPath, uploadProblem } from "../lib/guards.js";
 import { cached } from "../lib/responseCache.js";
 import { isProOrAdmin } from "../lib/tiers.js";
 
@@ -64,12 +66,16 @@ router.get("/api/upgrade-requests", requireAuth, async (req, res, next) => {
 });
 
 /** Submit a free-upgrade request (any signed-in user, one pending at a time). */
-router.post("/api/upgrade-requests", requireAuth, async (req, res, next) => {
+router.post("/api/upgrade-requests", requireAuth, perUser(10, 10 * 60_000), async (req, res, next) => {
   try {
     const body = requestSchema.parse(req.body);
 
-    if (body.attachment_path && !body.attachment_path.startsWith(`${req.user.id}/`)) {
-      return res.status(400).json({ error: "Invalid attachment path" });
+    if (body.attachment_path) {
+      if (!isOwnPath(body.attachment_path, req.user.id)) {
+        return res.status(400).json({ error: "Invalid attachment path" });
+      }
+      const problem = await uploadProblem(`assets/${body.attachment_path}`, "attachment");
+      if (problem) return res.status(400).json({ error: problem });
     }
 
     const { count } = await supabaseAdmin

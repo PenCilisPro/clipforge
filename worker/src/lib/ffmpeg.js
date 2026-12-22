@@ -22,6 +22,16 @@ ffmpeg.setFfprobePath(FFPROBE_PATH);
 
 export const TMP_DIR = process.env.TMP_DIR ?? "/tmp/clipforge";
 
+/**
+ * Real media containers only, placed before every input a user can choose.
+ * ffmpeg looks at the content, not the file name, so without this a text
+ * playlist uploaded as "video.mp4" can make the worker open other addresses.
+ */
+export const MEDIA_ONLY = [
+  "-format_whitelist",
+  "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpegts,mpeg,flv,asf,mp3,aac,wav,ogg,flac",
+];
+
 export async function ensureTmpDir() {
   await fs.mkdir(TMP_DIR, { recursive: true });
   return TMP_DIR;
@@ -158,7 +168,7 @@ function pickProbeDuration(data) {
 
 export function probeDurationSeconds(filePath) {
   return new Promise((resolve, reject) => {
-    ffmpeg.ffprobe(filePath, (err, data) => {
+    ffmpeg.ffprobe(filePath, MEDIA_ONLY, (err, data) => {
       if (err) return reject(err);
       resolve(pickProbeDuration(data));
     });
@@ -172,7 +182,7 @@ export function probeDurationSeconds(filePath) {
  */
 export function probeMedia(filePath) {
   return new Promise((resolve, reject) => {
-    ffmpeg.ffprobe(filePath, (err, data) => {
+    ffmpeg.ffprobe(filePath, MEDIA_ONLY, (err, data) => {
       if (err) return reject(err);
       resolve({
         streams: data?.streams ?? [],
@@ -282,6 +292,7 @@ export async function extractRawPcm(inputPath, outputPath) {
     ...netFlags,
     "-threads", "1",
     "-filter_threads", "1",
+    ...MEDIA_ONLY,
     "-i", inputPath,
     "-vn", "-acodec", "pcm_s16le", "-ar", "16000", "-ac", "1",
     "-f", "s16le",
@@ -306,6 +317,7 @@ export async function trimSegment(inputPath, outputPath, startSeconds, durationS
     "-threads", "1",
     "-filter_threads", "1",
     "-ss", String(startSeconds),
+    ...MEDIA_ONLY,
     "-i", inputPath,
     "-t", String(durationSeconds),
     "-vf", `scale='min(1920,iw)':'min(${maxHeight},ih)':force_original_aspect_ratio=decrease`,

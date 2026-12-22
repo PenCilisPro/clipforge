@@ -2,6 +2,8 @@ import { Router } from "express";
 import { z } from "zod";
 import { supabaseAdmin } from "../lib/supabase.js";
 import { requireAuth } from "../middleware/auth.js";
+import { perUser } from "../middleware/security.js";
+import { isOwnPath, uploadProblem } from "../lib/guards.js";
 
 const router = Router();
 
@@ -44,13 +46,17 @@ router.get("/api/feedback", requireAuth, async (req, res, next) => {
 });
 
 /** Submit feedback (any signed-in user). Surfaced on the admin page. */
-router.post("/api/feedback", requireAuth, async (req, res, next) => {
+router.post("/api/feedback", requireAuth, perUser(10, 10 * 60_000), async (req, res, next) => {
   try {
     const { message, category, rating, contact_email, screenshot_path } =
       feedbackSchema.parse(req.body);
 
-    if (screenshot_path && !screenshot_path.startsWith(`${req.user.id}/`)) {
-      return res.status(400).json({ error: "Invalid screenshot path" });
+    if (screenshot_path) {
+      if (!isOwnPath(screenshot_path, req.user.id)) {
+        return res.status(400).json({ error: "Invalid screenshot path" });
+      }
+      const problem = await uploadProblem(`assets/${screenshot_path}`, "image");
+      if (problem) return res.status(400).json({ error: problem });
     }
 
     const { error } = await supabaseAdmin.from("feedback").insert({

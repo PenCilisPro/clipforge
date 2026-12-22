@@ -48,6 +48,16 @@ function resolveClipSegments(clip) {
   return Array.isArray(segs) && segs.length > 0 ? segs : null;
 }
 
+/** Music links come from Jamendo's catalog; ffmpeg must not open any other. */
+function isJamendoUrl(raw) {
+  try {
+    const url = new URL(raw);
+    return url.protocol === "https:" && /(^|\.)jamendo\.com$/.test(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Text overlays ("+ Add text" in the clip editor): editor-placed standalone
  * text, burned by the local/Modal ASS renderer with the caption mechanics —
@@ -101,6 +111,11 @@ export async function processRender(job) {
       .eq("id", projectId)
       .single();
     if (projectError || !project) throw new Error(`Project ${projectId} not found`);
+    // The result is stored in the clip owner's folder, so a clip row pointing
+    // at someone else's project would hand over that person's video.
+    if (clip.user_id !== project.user_id) {
+      throw new Error("This clip does not belong to the project's owner");
+    }
 
     await setClipStatus(clipId, { status: "rendering" });
     await setProjectStatus(projectId, "processing");
@@ -217,7 +232,7 @@ export async function processRender(job) {
 
     // Music: a Jamendo URL is fetched directly; an uploaded MP3 is signed —
     // but only if it lives in the project owner's own uploads folder.
-    let musicUrl = project.music_url;
+    let musicUrl = isJamendoUrl(project.music_url) ? project.music_url : null;
     if (!musicUrl && project.music_storage_path) {
       if (String(project.music_storage_path).startsWith(`${project.user_id}/music/`)) {
         musicUrl = await signedSourceUrl("user-uploads", project.music_storage_path);

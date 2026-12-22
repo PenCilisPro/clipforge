@@ -1,4 +1,5 @@
 import "dotenv/config";
+import crypto from "node:crypto";
 
 function required(name, fallback = undefined) {
   const value = process.env[name] ?? fallback;
@@ -8,6 +9,21 @@ function required(name, fallback = undefined) {
     return undefined;
   }
   return value;
+}
+
+/** The sample values from .env.example and this public repo protect nothing. */
+export const isSampleSecret = (v) => !v || /^(change-me|dev-insecure|<)/i.test(v);
+
+/**
+ * A secret that must be real. When it is missing or still a sample value, use
+ * a random one until the next restart: what depends on it then fails closed,
+ * instead of accepting a value anyone can read on GitHub.
+ */
+function secret(name, ...values) {
+  const value = values.find((v) => v);
+  if (!isSampleSecret(value)) return value;
+  console.warn(`[security] ${name} is not set to a real value: using a random one until the next restart.`);
+  return crypto.randomBytes(32).toString("hex");
 }
 
 function credsProjectId(json) {
@@ -65,12 +81,14 @@ export const env = {
   streamSigningToken: process.env.CLOUDFLARE_STREAM_SIGNING_TOKEN,
 
   redisUrl: required("REDIS_URL", "redis://127.0.0.1:6379"),
-  appSecret: required("APP_SECRET", "dev-insecure-secret"),
+  appSecret: secret("APP_SECRET", process.env.APP_SECRET),
   // Shared secret the worker appends to every render's webhook URL. Falls
   // back to the legacy Shotstack-specific name for existing deployments.
-  renderWebhookSecret: required(
+  // backend/start.sh makes one for both halves when neither is set.
+  renderWebhookSecret: secret(
     "RENDER_WEBHOOK_SECRET",
-    process.env.SHOTSTACK_WEBHOOK_SECRET ?? "dev-insecure-hook"
+    process.env.RENDER_WEBHOOK_SECRET,
+    process.env.SHOTSTACK_WEBHOOK_SECRET
   ),
   encryptionKey: process.env.ENCRYPTION_KEY ?? "",
 
@@ -127,5 +145,11 @@ export function assertCriticalEnv() {
     if (!value) {
       console.warn(`[env] ${key} is not set — API will start in degraded mode.`);
     }
+  }
+  if (/^(.)\1*$/.test(env.encryptionKey)) {
+    console.warn("[security] ENCRYPTION_KEY is the sample value: connected social accounts are not really encrypted.");
+  }
+  if (!process.env.ADMIN_EMAILS) {
+    console.warn("[security] ADMIN_EMAILS is not set: using the list in the public code.");
   }
 }
