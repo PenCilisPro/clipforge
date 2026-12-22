@@ -5,7 +5,7 @@ import { useState } from "react";
 import { motion, useMotionValueEvent, useTransform, type MotionValue } from "framer-motion";
 import { Link2 } from "lucide-react";
 
-import { Caption, ClipFrame, MOMENTS, SOURCE_SECONDS } from "@/components/landing/edit-bay";
+import { Caption, ClipFrame, CropShade, MOMENTS, SOURCE_SECONDS } from "@/components/landing/edit-bay";
 import { PlatformIcon } from "@/components/landing/platform-icons";
 import { stock } from "@/lib/stock";
 
@@ -179,14 +179,16 @@ export function ScrollStage({ play }: { play: MotionValue<number> }) {
               16:9 · 1:02:47
             </motion.span>
             <motion.div
-              className="absolute inset-y-0 rounded-sm border-2 border-primary shadow-[0_0_0_2000px_rgba(0,0,0,0.6)]"
+              className="absolute inset-y-0 border-2 border-primary"
               style={{
                 left: `${WINDOW.left}%`,
                 width: `${WINDOW.width}%`,
                 x: windowX,
                 opacity: windowOpacity,
               }}
-            />
+            >
+              <CropShade />
+            </motion.div>
             {/* What the finished clip carries: score and captions */}
             <motion.div
               className="absolute inset-y-0"

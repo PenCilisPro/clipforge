@@ -110,6 +110,16 @@ export function Caption({
   );
 }
 
+/** Dims everything beside a 9:16 crop box. Goes inside the box and moves with it. */
+export function CropShade() {
+  return (
+    <>
+      <span className="absolute -inset-y-0.5 right-[calc(100%+2px)] w-[320%] bg-black/60" />
+      <span className="absolute -inset-y-0.5 left-[calc(100%+2px)] w-[320%] bg-black/60" />
+    </>
+  );
+}
+
 /** A rendered 9:16 clip: real frame, burned-in caption, score. */
 export function ClipFrame({
   moment,

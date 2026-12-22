@@ -6,7 +6,7 @@ import { motion, useMotionValueEvent, useTransform, type MotionValue } from "fra
 import { Cloud, Palette } from "lucide-react";
 
 import { FadeIn, SectionHeading } from "@/components/landing/fade-in";
-import { ClipFrame, MOMENTS, tc } from "@/components/landing/edit-bay";
+import { ClipFrame, CropShade, MOMENTS, tc } from "@/components/landing/edit-bay";
 import { PlatformIcon, type Platform } from "@/components/landing/platform-icons";
 import { useScrollPlay } from "@/components/landing/use-scroll-play";
 import { stock } from "@/lib/stock";
@@ -155,11 +155,11 @@ function ReframeMedia() {
           loading="lazy"
           className="absolute inset-0 h-full w-full object-cover"
         />
-        {/* the shadow dims everything outside the 9:16 window */}
         <motion.div
           style={{ x }}
-          className="absolute inset-y-0 left-[30%] w-[31.6%] rounded-sm border-2 border-primary shadow-[0_0_0_2000px_rgba(0,0,0,0.65)]"
+          className="absolute inset-y-0 left-[30%] w-[31.6%] border-2 border-primary"
         >
+          <CropShade />
           <span className="absolute bottom-1.5 left-1.5 rounded bg-black/70 px-1.5 py-0.5 font-mono text-[11px] text-white">
             1080×1920
           </span>
