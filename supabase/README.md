@@ -17,3 +17,11 @@
    - `SUPABASE_URL` → `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_URL`
    - `SUPABASE_ANON_KEY` → `NEXT_PUBLIC_SUPABASE_ANON_KEY`
    - `SUPABASE_SERVICE_ROLE_KEY` → `SUPABASE_SERVICE_KEY` (backend + worker ONLY — never the frontend)
+
+## Google Cloud (Speech-to-Text) prerequisites
+
+- Create a GCP project, enable the *Cloud Speech-to-Text API*.
+- Create a service account with the "Cloud Speech-to-Text User" role and download
+  its JSON key. On Railway, either set `GOOGLE_APPLICATION_CREDENTIALS` to the path
+  of a mounted key file or paste the whole JSON into `GOOGLE_CREDENTIALS_JSON`
+  (the worker supports both).
