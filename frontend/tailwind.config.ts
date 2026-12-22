@@ -1,4 +1,5 @@
 import type { Config } from "tailwindcss";
+import plugin from "tailwindcss/plugin";
 
 const config: Config = {
   darkMode: "class",
@@ -104,7 +105,17 @@ const config: Config = {
       },
     },
   },
-  plugins: [require("tailwindcss-animate")],
+  plugins: [
+    require("tailwindcss-animate"),
+    // Pinned scroll scenes: only with motion on and a screen tall enough to
+    // hold the picture and its text. Everyone else gets the plain layout.
+    plugin(({ addVariant }) =>
+      addVariant(
+        "story",
+        "@media (prefers-reduced-motion: no-preference) and (min-height: 600px)"
+      )
+    ),
+  ],
 };
 
 export default config;
