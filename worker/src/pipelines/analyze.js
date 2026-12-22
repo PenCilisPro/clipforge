@@ -64,6 +64,15 @@ export async function processAnalyze(job) {
     const durationSeconds = Number(project.duration_seconds ?? 0);
     const clipLengthPref = project.clip_length_pref ?? "ai_optimized";
 
+    // An earlier try got as far as saving clips: finish that, don't pick again.
+    const earlier = await clipsWithoutRender(projectId);
+    if (earlier) {
+      await queueRenders(projectId, earlier);
+      await setJobStatus(jobRowId, "completed");
+      job.log(`Queued ${earlier.length} clips saved by an earlier try`);
+      return { projectId, clipIds: earlier };
+    }
+
     if (!env.zaiApiKey) {
       throw pickingError("ZAI_API_KEY is not configured", { retry: false });
     }
@@ -136,11 +145,7 @@ export async function processAnalyze(job) {
       clipRows.push(clipRow.id);
     }
 
-    // Enqueue a render job per clip
-    for (const clipId of clipRows) {
-      const renderJobRowId = await insertJobRow(projectId, "render", clipId);
-      await enqueuePipeline("render", { projectId, clipId, jobRowId: renderJobRowId });
-    }
+    await queueRenders(projectId, clipRows);
 
     await setJobStatus(jobRowId, "completed");
     job.log(`Created ${clipRows.length} clips`);
@@ -150,6 +155,34 @@ export async function processAnalyze(job) {
     console.error(`[analyze ${projectId}] ${error.message}`);
     throw error;
   }
+}
+
+/** Enqueue a render job per clip. */
+async function queueRenders(projectId, clipIds) {
+  for (const clipId of clipIds) {
+    const jobRowId = await insertJobRow(projectId, "render", clipId);
+    try {
+      await enqueuePipeline("render", { projectId, clipId, jobRowId });
+    } catch (err) {
+      await setJobStatus(jobRowId, "failed", err.message); // the next try queues this clip again
+      throw err;
+    }
+  }
+}
+
+/** Saved clips that have no render job yet, or null when no clip was saved. */
+async function clipsWithoutRender(projectId) {
+  const { data: clips, error } = await supabaseAdmin.from("clips").select("id").eq("project_id", projectId);
+  if (error) throw error;
+  if (!clips?.length) return null;
+  const { data: jobs, error: jobsError } = await supabaseAdmin
+    .from("jobs")
+    .select("clip_id, status")
+    .eq("project_id", projectId)
+    .eq("job_type", "render");
+  if (jobsError) throw jobsError;
+  const queued = new Set((jobs ?? []).filter((j) => j.status !== "failed").map((j) => j.clip_id));
+  return clips.map((c) => c.id).filter((id) => !queued.has(id));
 }
 
 /** The technical reason goes to the job and the logs, the plain one to the user. */

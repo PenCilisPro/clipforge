@@ -56,7 +56,16 @@ export async function recordStageFailure(job, error) {
     }
     return;
   }
-  await failProject(projectId, error.userMessage ?? error.message);
+  // Clips already saved will still be rendered (recovery queues any that were
+  // missed), so the project isn't over and there is nothing to return yet.
+  const { data: clips, error: clipsError } = await supabaseAdmin
+    .from("clips")
+    .select("id")
+    .eq("project_id", projectId)
+    .limit(1);
+  if (clipsError) throw clipsError;
+  if (clips?.length) await reconcileProjectDone(projectId);
+  else await failProject(projectId, error.userMessage ?? error.message);
   await setJobStatus(jobRowId, "failed", error.message);
 }
 
