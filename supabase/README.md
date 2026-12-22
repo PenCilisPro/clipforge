@@ -1,27 +1,50 @@
-# Supabase setup
+# Moving ClipForge's data to Supabase (free plan)
 
-1. Create a project at https://supabase.com (region close to your users).
-2. Open **SQL Editor** and paste the contents of `migrations/0001_init.sql`, then run it.
-   This creates all tables (`profiles`, `projects`, `clips`, `jobs`, `scheduled_posts`,
-   `social_connections`), the `handle_new_user` trigger, RLS policies, the storage
-   buckets (`source-videos`, `clips`, `assets`), and enables Realtime.
-3. **Authentication → Providers**:
-   - *Email*: enable (allow new user signups for the free plan).
-   - *Google*: enable and paste your Google OAuth Client ID/Secret from
-     https://console.cloud.google.com/apis/credentials. The authorized redirect URI
-     Google expects is `https://<project-ref>.supabase.co/auth/v1/callback`.
-4. **Authentication → URL Configuration**: set *Site URL* to your frontend URL
-   (e.g. `http://localhost:3000`) and add `http://localhost:3000/auth/callback`
-   (plus your production URL) to *Redirect URLs*.
-5. Copy from **Project Settings → API** into your env files:
-   - `SUPABASE_URL` → `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_URL`
-   - `SUPABASE_ANON_KEY` → `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-   - `SUPABASE_SERVICE_ROLE_KEY` → `SUPABASE_SERVICE_KEY` (backend + worker ONLY — never the frontend)
+ClipForge signs people in with Firebase Auth and, until now, kept its data
+in Cloud Firestore, whose free plan stops answering after 50,000 document
+reads a day. Supabase's free plan has no daily read limit. Sign-in stays on
+Firebase: Supabase accepts Firebase ID tokens through its Firebase
+third-party auth integration.
 
-## Google Cloud (Speech-to-Text) prerequisites
+The code runs on Firestore until the Supabase settings below are present,
+so merging changes nothing by itself.
 
-- Create a GCP project, enable the *Cloud Speech-to-Text API*.
-- Create a service account with the "Cloud Speech-to-Text User" role and download
-  its JSON key. On Railway, either set `GOOGLE_APPLICATION_CREDENTIALS` to the path
-  of a mounted key file or paste the whole JSON into `GOOGLE_CREDENTIALS_JSON`
-  (the worker supports both).
+## Steps
+
+1. **Create the project.** Supabase dashboard → New project (free plan; a
+   region near the backend, e.g. Singapore). The free plan allows two active
+   projects per organization; a project pauses after 7 days with no activity
+   (the worker queries it every 5 minutes, which counts).
+2. **Run the migrations**, in file-name order: `migrations/0001_init.sql`
+   through `migrations/0026_firestore_era_columns.sql` (SQL editor, or
+   `supabase db push`). 0025 switches user ids to Firebase UIDs and keys the
+   row policies on them; 0026 adds the fields the app started writing on
+   Firestore.
+3. **Trust Firebase sign-in.** Authentication → Third-party auth → Add
+   provider → Firebase, with the project id `clipforge-ai-8326b`.
+4. **Copy the data** (from `backend/`, after Firestore's daily reset at
+   3 PM Bangkok time, so the export's reads fit in that day's quota):
+
+   ```
+   node scripts/migrate-firestore-to-supabase.mjs export
+   node scripts/migrate-firestore-to-supabase.mjs check
+   node scripts/migrate-firestore-to-supabase.mjs load
+   ```
+
+   `export` needs `FIREBASE_SERVICE_ACCOUNT`; `check` and `load` need
+   `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`. `check` prints SQL for any
+   field that has no column yet. Rows Postgres refuses are listed in
+   `firestore-export/failed.jsonl` with the reason.
+5. **Optional:** `node scripts/set-supabase-role-claims.mjs --write` gives
+   every existing user the `role = "authenticated"` claim now. Without it the
+   backend sets it on each user's next API call.
+6. **Switch.** Backend and worker: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`.
+   Website: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`. Then
+   redeploy. The boot log says `[db] data store: Supabase Postgres`.
+
+Anything written to Firestore between `export` and the switch is not copied:
+run `export` and `load` again just before switching, or switch right after
+loading.
+
+To go back, remove the four settings and redeploy; Firestore still has the
+data as it was at the switch.

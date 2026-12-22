@@ -11,6 +11,7 @@
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1127.0",
     "@aws-sdk/s3-request-presigner": "^3.1127.0",
+    "@supabase/supabase-js": "^2.121.0",
     "bullmq": "^5.7.0",
     "cors": "^2.8.5",
     "docx": "^8.5.0",

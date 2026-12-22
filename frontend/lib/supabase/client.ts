@@ -27,6 +27,67 @@ import {
   setDoc,
   where,
 } from "firebase/firestore";
+import {
+  createClient as createSupabaseClient,
+  type SupabaseClient,
+} from "@supabase/supabase-js";
+
+// When these are set, data reads, writes and realtime go to Supabase
+// Postgres (no daily read limit on its free plan); sign-in stays on Firebase
+// Auth, whose ID token Supabase accepts through its Firebase third-party
+// auth integration. Unset, everything below runs on Firestore as before.
+const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
+const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+export const usingPostgres = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
+
+// Profile columns the browser may write (granted in migrations 0016, 0026).
+const PROFILE_CLIENT_COLUMNS = [
+  "display_name",
+  "avatar_url",
+  "theme_preference",
+  "onboarding",
+  "onboarding_status",
+];
+
+function authRestored(): Promise<void> {
+  return new Promise<void>((resolve) => {
+    if (auth.currentUser) return resolve();
+    const t = setTimeout(resolve, 3000);
+    const unsub = onAuthStateChanged(auth, (u) => {
+      if (u) {
+        clearTimeout(t);
+        unsub();
+        resolve();
+      }
+    });
+  });
+}
+
+// Supabase only lets a Firebase token through its row policies once the
+// token carries role = "authenticated", which the backend sets on the
+// user's first API call. A token minted before that lacks it, so refresh
+// once (at most every 30 s) when the claim is missing.
+let lastForcedRefresh = 0;
+async function firebaseAccessToken(): Promise<string | null> {
+  await authRestored();
+  const user = auth.currentUser;
+  if (!user) return null;
+  const result = await user.getIdTokenResult();
+  if (result.claims.role === "authenticated") return result.token;
+  if (Date.now() - lastForcedRefresh < 30_000) return result.token;
+  lastForcedRefresh = Date.now();
+  return user.getIdToken(true);
+}
+
+let postgres: SupabaseClient | null = null;
+function postgresClient(): SupabaseClient {
+  if (!postgres) {
+    postgres = createSupabaseClient(SUPABASE_URL!, SUPABASE_ANON_KEY!, {
+      accessToken: firebaseAccessToken,
+    });
+  }
+  return postgres;
+}
 
 /**
  * Supabase-compatible browser client backed by Firebase.
@@ -409,7 +470,20 @@ function createClient() {
           if (data) {
             const profile: Record<string, unknown> = { ...data };
             if (typeof data.display_name === "string") profile.display_name = data.display_name;
-            await setDoc(doc(firestore, "profiles", user.uid), profile, { merge: true });
+            if (usingPostgres) {
+              const allowed = Object.fromEntries(
+                Object.entries(profile).filter(([k]) => PROFILE_CLIENT_COLUMNS.includes(k))
+              );
+              if (Object.keys(allowed).length > 0) {
+                const { error } = await postgresClient()
+                  .from("profiles")
+                  .update(allowed)
+                  .eq("id", user.uid);
+                if (error) throw new Error(error.message);
+              }
+            } else {
+              await setDoc(doc(firestore, "profiles", user.uid), profile, { merge: true });
+            }
           }
           return { data: { user }, error: null };
         } catch (e) {
@@ -436,86 +510,104 @@ function createClient() {
     },
 
     from(table: string) {
+      if (usingPostgres) {
+        // Same builder surface the pages already use (they were written
+        // for supabase-js), so the real client drops in.
+        return postgresClient().from(table) as unknown as ClientQuery;
+      }
       return new ClientQuery(table);
     },
 
     channel(name: string) {
-      const listeners: { table: string; cb: () => void }[] = [];
-      const unsubs: (() => void)[] = [];
-      let removed = false;
-      return {
-        on(
-          _event: string,
-          opts: { table?: string; event?: string; schema?: string; filter?: unknown },
-          cb: () => void
-        ) {
-          if (opts?.table) listeners.push({ table: opts.table, cb });
-          return this;
-        },
-        subscribe() {
-          // Wait for Firebase auth to restore the session before building the
-          // queries. On a hard reload auth.currentUser is still null here;
-          // subscribing unscoped would hit Firestore rules and error.
-          const ready = new Promise<void>((resolve) => {
-            if (auth.currentUser) return resolve();
-            const t = setTimeout(resolve, 3000);
-            const unsub = onAuthStateChanged(auth, (u) => {
-              if (u) {
-                clearTimeout(t);
-                unsub();
-                resolve();
-              }
-            });
-          });
-          ready.then(() => {
-            if (removed) return;
-            const user = auth.currentUser;
-            const uid = user?.uid;
-            for (const { table, cb } of listeners) {
-              const q = !uid || !USER_SCOPED.has(table)
-                ? collection(firestore, table)
-                : fsQuery(collection(firestore, table), where("user_id", "==", uid));
-              // Always pass an error callback: without one, a permission-
-              // denied or network error escalates into an uncaught
-              // "INTERNAL ASSERTION FAILED: Unexpected state" that kills
-              // every Firestore listener on the page.
-              unsubs.push(
-                onSnapshot(
-                  q,
-                  () => cb(),
-                  (err) => console.warn(`[realtime] ${table} listener error:`, err.message)
-                )
-              );
-            }
-          });
-          return this;
-        },
-        remove() {
-          removed = true;
-          const pending = unsubs.splice(0, unsubs.length);
-          if (pending.length === 0) return Promise.resolve("ok");
-          // Unsubscribing before a listener receives its first snapshot makes
-          // the Firestore SDK throw "INTERNAL ASSERTION FAILED: Unexpected
-          // state" (react strict-mode double-mounts hit this on every page).
-          // Wait one macrotask so the initial snapshot/error lands first.
-          return new Promise<string>((resolve) => {
-            setTimeout(() => {
-              for (const u of pending) {
-                try {
-                  u();
-                } catch {
-                  // already torn down — nothing to do
-                }
-              }
-              resolve("ok");
-            }, 50);
-          });
-        },
-      };
+      if (usingPostgres) {
+        return postgresClient().channel(name) as unknown as ReturnType<typeof firestoreChannel>;
+      }
+      return firestoreChannel(name);
     },
 
     removeChannel(channel: { remove?: () => Promise<string> }) {
+      if (usingPostgres) {
+        return postgresClient().removeChannel(
+          channel as unknown as Parameters<SupabaseClient["removeChannel"]>[0]
+        );
+      }
       return channel.remove?.() ?? Promise.resolve("ok");
+    },
+  };
+}
+
+// Firestore stand-in for supabase-js realtime channels.
+function firestoreChannel(_name: string) {
+  const listeners: { table: string; cb: () => void }[] = [];
+  const unsubs: (() => void)[] = [];
+  let removed = false;
+  return {
+    on(
+      _event: string,
+      opts: { table?: string; event?: string; schema?: string; filter?: unknown },
+      cb: () => void
+    ) {
+      if (opts?.table) listeners.push({ table: opts.table, cb });
+      return this;
+    },
+    subscribe() {
+      // Wait for Firebase auth to restore the session before building the
+      // queries. On a hard reload auth.currentUser is still null here;
+      // subscribing unscoped would hit Firestore rules and error.
+      const ready = new Promise<void>((resolve) => {
+        if (auth.currentUser) return resolve();
+        const t = setTimeout(resolve, 3000);
+        const unsub = onAuthStateChanged(auth, (u) => {
+          if (u) {
+            clearTimeout(t);
+            unsub();
+            resolve();
+          }
+        });
+      });
+      ready.then(() => {
+        if (removed) return;
+        const user = auth.currentUser;
+        const uid = user?.uid;
+        for (const { table, cb } of listeners) {
+          const q = !uid || !USER_SCOPED.has(table)
+            ? collection(firestore, table)
+            : fsQuery(collection(firestore, table), where("user_id", "==", uid));
+          // Always pass an error callback: without one, a permission-
+          // denied or network error escalates into an uncaught
+          // "INTERNAL ASSERTION FAILED: Unexpected state" that kills
+          // every Firestore listener on the page.
+          unsubs.push(
+            onSnapshot(
+              q,
+              () => cb(),
+              (err) => console.warn(`[realtime] ${table} listener error:`, err.message)
+            )
+          );
+        }
+      });
+      return this;
+    },
+    remove() {
+      removed = true;
+      const pending = unsubs.splice(0, unsubs.length);
+      if (pending.length === 0) return Promise.resolve("ok");
+      // Unsubscribing before a listener receives its first snapshot makes
+      // the Firestore SDK throw "INTERNAL ASSERTION FAILED: Unexpected
+      // state" (react strict-mode double-mounts hit this on every page).
+      // Wait one macrotask so the initial snapshot/error lands first.
+      return new Promise<string>((resolve) => {
+        setTimeout(() => {
+          for (const u of pending) {
+            try {
+              u();
+            } catch {
+              // already torn down — nothing to do
+            }
+          }
+          resolve("ok");
+        }, 50);
+      });
     },
   };
 }

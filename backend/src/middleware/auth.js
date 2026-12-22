@@ -4,6 +4,7 @@ import { env } from "../config/env.js";
 import { PAID_PLANS } from "../lib/tiers.js";
 import { noteFirestoreError, quotaBreakerOpen } from "../lib/quota.js";
 import { invalidateUser } from "../lib/responseCache.js";
+import { supabaseAdmin, usingPostgres } from "../lib/supabase.js";
 
 /**
  * Verifies the Firebase ID token from the Authorization header, ensures a
@@ -73,6 +74,66 @@ function withTimeout(promise, ms, label) {
     }, ms);
   });
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * Custom claims the user should carry, or null when the token already has
+ * them. Admin follows the allowlist; role is only needed on Supabase.
+ */
+function wantedClaims(decoded, isAdmin) {
+  const hasAdmin = decoded.admin === true;
+  const needsRole = usingPostgres && decoded.role !== "authenticated";
+  if (hasAdmin === isAdmin && !needsRole) return null;
+  const claims = {};
+  if (isAdmin || decoded.admin !== undefined) claims.admin = isAdmin;
+  if (usingPostgres || decoded.role !== undefined) claims.role = "authenticated";
+  return claims;
+}
+
+async function ensureFirestoreProfile(uid, defaults, isAdmin) {
+  const ref = db().collection("profiles").doc(uid);
+  const snap = await ref.get();
+
+  // The client may write first (signup marks onboarding as pending, the
+  // welcome flow saves answers), leaving a doc without plan or credits.
+  // Seed only the defaults that are missing, never overwriting what is
+  // already there.
+  const existing = snap.exists ? snap.data() ?? {} : {};
+  if (!snap.exists || existing.plan === undefined) {
+    const missing = Object.fromEntries(
+      Object.entries(defaults).filter(([k]) => existing[k] === undefined)
+    );
+    await ref.set(missing, { merge: true });
+  }
+
+  // Admins always carry a Pro subscription.
+  if (isAdmin && !PAID_PLANS.includes(existing.plan ?? "free")) {
+    await ref.set({ plan: "pro" }, { merge: true });
+  }
+}
+
+async function ensurePostgresProfile(uid, defaults, isAdmin) {
+  // Insert the row if it's missing; an existing row is left as it is.
+  const { error: insertError } = await supabaseAdmin
+    .from("profiles")
+    .upsert(defaults, { onConflict: "id", ignoreDuplicates: true });
+  if (insertError) throw new Error(`profile insert: ${insertError.message}`);
+
+  if (isAdmin) {
+    const { data, error } = await supabaseAdmin
+      .from("profiles")
+      .select("plan")
+      .eq("id", uid)
+      .maybeSingle();
+    if (error) throw new Error(`profile read: ${error.message}`);
+    if (!PAID_PLANS.includes(data?.plan ?? "free")) {
+      const { error: updateError } = await supabaseAdmin
+        .from("profiles")
+        .update({ plan: "pro" })
+        .eq("id", uid);
+      if (updateError) throw new Error(`profile update: ${updateError.message}`);
+    }
+  }
 }
 
 export async function requireAuth(req, res, next) {
@@ -173,48 +234,35 @@ export async function requireAuth(req, res, next) {
   if (Date.now() - syncedAt >= PROFILE_SYNC_TTL_MS && !quotaBreakerOpen()) try {
     await withTimeout(
       (async () => {
-        const ref = db().collection("profiles").doc(uid);
-        const snap = await ref.get();
-
-        // The client may write first (signup marks onboarding as pending,
-        // the welcome flow saves answers), leaving a doc without plan or
-        // credits. Seed only the defaults that are missing, never
-        // overwriting what is already there.
-        const existing = snap.exists ? snap.data() ?? {} : {};
-        if (!snap.exists || existing.plan === undefined) {
-          const defaults = {
-            id: uid,
-            email: email || null,
-            display_name:
-              decoded.name ?? decoded.full_name ?? (email ? email.split("@")[0] : "Creator"),
-            avatar_url: decoded.picture ?? null,
-            plan: "free",
-            credits_remaining: 60,
-            theme_preference: "system",
-            created_at: new Date().toISOString(),
-          };
-          const missing = Object.fromEntries(
-            Object.entries(defaults).filter(([k]) => existing[k] === undefined)
-          );
-          await ref.set(missing, { merge: true });
-        }
-
-        // Keep admin custom claims in sync with the allowlist. NOTE: this
-        // invalidates all previously issued ID tokens for the user; the next
-        // request carries the old token and 401s with auth/user-token-expired —
-        // the frontend api client detects any 401, force-refreshes the token
-        // and retries once, so this costs a single extra round trip.
         const isAdmin = env.adminEmails.includes(email);
-        if (isAdmin && decoded.admin !== true) {
-          await getAuth().setCustomUserClaims(uid, { admin: true });
-        } else if (!isAdmin && decoded.admin === true) {
-          await getAuth().setCustomUserClaims(uid, { admin: false });
+        const defaults = {
+          id: uid,
+          email: email || null,
+          display_name:
+            decoded.name ?? decoded.full_name ?? (email ? email.split("@")[0] : "Creator"),
+          avatar_url: decoded.picture ?? null,
+          plan: "free",
+          credits_remaining: 60,
+          theme_preference: "system",
+          created_at: new Date().toISOString(),
+        };
+
+        if (usingPostgres) {
+          await ensurePostgresProfile(uid, defaults, isAdmin);
+        } else {
+          await ensureFirestoreProfile(uid, defaults, isAdmin);
         }
 
-        // Admins always carry a Pro subscription.
-        if (isAdmin && !PAID_PLANS.includes(snap.data()?.plan ?? "free")) {
-          await ref.set({ plan: "pro" }, { merge: true });
-        }
+        // Keep custom claims in sync: admin for the allowlist, and, on
+        // Supabase, role = "authenticated", which Supabase's Firebase Auth
+        // integration needs before row policies let the browser read its
+        // own rows. NOTE: setting claims invalidates all previously issued
+        // ID tokens for the user; the next request carries the old token
+        // and 401s with auth/user-token-expired — the frontend api client
+        // detects any 401, force-refreshes the token and retries once, so
+        // this costs a single extra round trip.
+        const claims = wantedClaims(decoded, isAdmin);
+        if (claims) await getAuth().setCustomUserClaims(uid, claims);
         remember(profileSyncedAt, uid);
       })(),
       PROFILE_SYNC_DEADLINE_MS,
