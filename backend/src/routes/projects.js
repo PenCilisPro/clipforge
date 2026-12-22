@@ -478,6 +478,8 @@ export async function deleteProjectCompletely(projectId, userId) {
   const keys = Object.entries(byBucket).flatMap(([bucket, paths]) =>
     paths.filter(Boolean).map((p) => `${bucket}/${p}`)
   );
+  // Parts of a transcript saved while the video was still being processed.
+  keys.push(...(await listByPrefix(`stt-progress/${projectId}/`).catch(() => [])));
   await r2Remove(keys).catch(() => {});
 
   // Children first, so a failure part-way never leaves clips without a

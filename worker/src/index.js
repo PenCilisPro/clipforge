@@ -1,15 +1,17 @@
-import { Worker } from "bullmq";
+import { DelayedError, UnrecoverableError, Worker } from "bullmq";
 import IORedis from "ioredis";
 
 import { env, warnMissing } from "./lib/env.js";
 import { ensureTmpDir, sweepTmpDir } from "./lib/ffmpeg.js";
 import { processDownload } from "./pipelines/download.js";
-import { processTranscribe } from "./pipelines/transcribe.js";
+import { clearProgress, processTranscribe } from "./pipelines/transcribe.js";
 import { processAnalyze } from "./pipelines/analyze.js";
 import { processRender } from "./pipelines/render.js";
 import { processFinalize } from "./pipelines/finalize.js";
 import { processPublish } from "./publish/index.js";
 import { startRecovery } from "./lib/recovery.js";
+import { isFinalAttempt, recordStageFailure, setJobWaiting } from "./lib/jobs.js";
+import { FreeLimitError } from "./lib/stt.js";
 
 warnMissing();
 
@@ -32,36 +34,55 @@ const STAGES = {
 const JOB_TIMEOUT_MS = Number(process.env.JOB_TIMEOUT_MS) || 40 * 60 * 1000;
 
 // Transcription is the one stage whose work scales with source length: one
-// audio pass plus one STT round trip per 55 s of speech. A multi-hour video
-// legitimately outlasts the default ceiling, and killing it mid-flight makes
-// BullMQ retry from scratch — re-downloading a gigabyte-sized source each
-// time — so it gets its own generous limit.
+// audio pass plus one request per two minutes of speech. A multi-hour video
+// legitimately outlasts the default ceiling, so it gets its own limit.
 const TRANSCRIBE_TIMEOUT_MS =
   Number(process.env.TRANSCRIBE_TIMEOUT_MS) || 120 * 60 * 1000;
 
 function withTimeout(stage, timeoutMs) {
   return async (job) => {
+    const abort = new AbortController();
     return Promise.race([
-      stage(job),
+      stage(job, { signal: abort.signal }),
       new Promise((_, reject) => {
-        const timer = setTimeout(
-          () => reject(new Error(`${job.name} (${job.id}) timed out after ${Math.round(timeoutMs / 60000)} min`)),
-          timeoutMs
-        );
+        const timer = setTimeout(() => {
+          reject(new Error(`${job.name} (${job.id}) timed out after ${Math.round(timeoutMs / 60000)} min`));
+          abort.abort();
+        }, timeoutMs);
         if (typeof timer.unref === "function") timer.unref();
       }),
     ]);
   };
 }
 
+// Stages that own the project's fate. Render and finalize work on one clip and
+// settle the project through reconcileProjectDone instead.
+const PROJECT_STAGES = new Set(["download", "transcribe", "analyze"]);
+
+/** Decide what an error means for the project, then hand it back to BullMQ. */
+async function settleFailure(job, token, error) {
+  if (error instanceof FreeLimitError) {
+    // Not a failure and not a try: come back when the allowance resets.
+    await setJobWaiting(job.data.jobRowId, error.retryAt);
+    await job.moveToDelayed(error.retryAt, token);
+    console.log(`[worker] ⏸ ${job.name} (${job.id}) waits until ${new Date(error.retryAt).toISOString()}: ${error.message}`);
+    throw new DelayedError();
+  }
+  if (PROJECT_STAGES.has(job.name)) {
+    await recordStageFailure(job, error);
+    if (isFinalAttempt(job, error)) await clearProgress(job.data.projectId);
+  }
+  throw error.unrecoverable ? new UnrecoverableError(error.message) : error;
+}
+
 const pipelineWorker = new Worker(
   "clipforge-pipeline",
-  async (job) => {
+  async (job, token) => {
     const stage = STAGES[job.name];
     if (!stage) throw new Error(`Unknown pipeline stage: ${job.name}`);
     console.log(`[worker] ▶ ${job.name} (${job.id})`);
     const timeoutMs = job.name === "transcribe" ? TRANSCRIBE_TIMEOUT_MS : JOB_TIMEOUT_MS;
-    const result = await withTimeout(stage, timeoutMs)(job);
+    const result = await withTimeout(stage, timeoutMs)(job).catch((error) => settleFailure(job, token, error));
     console.log(`[worker] ✓ ${job.name} (${job.id})`);
     return result;
   },

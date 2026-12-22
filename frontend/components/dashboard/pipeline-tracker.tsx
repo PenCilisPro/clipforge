@@ -36,6 +36,10 @@ export function PipelineTracker({
       ...stage,
       status: latest?.status ?? "queued",
       error: latest?.error_message ?? null,
+      waitingUntil:
+        latest?.status === "queued" && latest.waiting_until && new Date(latest.waiting_until) > new Date()
+          ? new Date(latest.waiting_until)
+          : null,
     };
   });
 
@@ -117,6 +121,12 @@ export function PipelineTracker({
                   {stage.label}
                 </span>
               </div>
+              {stage.waitingUntil && (
+                <p className="mt-2 text-[11px] text-muted-foreground">
+                  Free transcription is used up for now. This continues by itself at{" "}
+                  {stage.waitingUntil.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}.
+                </p>
+              )}
               {stage.error && (
                 <p className="mt-2 line-clamp-2 text-[11px] text-destructive">
                   {stage.error}

@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import { supabaseAdmin } from "../lib/supabase.js";
-import { setJobStatus, setProjectStatus, deductCredits, insertJobRow } from "../lib/jobs.js";
+import { setJobStatus, setProjectStatus, insertJobRow } from "../lib/jobs.js";
+import { chargeProject } from "../lib/credits.js";
 import { enqueuePipeline } from "../lib/queues.js";
 import {
   ensureTmpDir,
@@ -22,44 +23,46 @@ import {
   sourceStoragePaths,
   assembleSplitSourceInR2,
 } from "../lib/source.js";
-import { uploadFile as r2UploadFile, remove as r2Remove, presignGet, r2Key } from "../lib/r2.js";
+import {
+  uploadFile as r2UploadFile,
+  upload as r2Upload,
+  downloadBuffer,
+  listByPrefix,
+  remove as r2Remove,
+  presignGet,
+  r2Key,
+} from "../lib/r2.js";
+import { assertSttAvailable, transcribeSlice } from "../lib/stt.js";
+import { joinWords } from "../lib/sttWords.js";
+import { BYTES_PER_SECOND, MAX_SLICE_SECONDS, SILENCE_DB, loudnessDb, planSlices } from "../lib/audioSlices.js";
 import { env } from "../lib/env.js";
 
-// The Google speech SDK is heavy; load it only when a transcription job
-// needs it so the long-lived worker keeps more headroom inside the 512 MB
-// service while it handles queue and render-completion jobs.
-let speechClient = null;
+// The transcript is stored on the project's database record, which holds at
+// most 1 MiB: two hours of steady English talk is about 0.85 MB. A longer
+// video would use up the day's free transcription and then fail to save.
+const MAX_SOURCE_SECONDS = (Number(process.env.MAX_SOURCE_HOURS) || 2) * 3600;
 
-function googleAuthOptions() {
-  if (env.googleCredentialsJson) {
-    return { credentials: JSON.parse(env.googleCredentialsJson) };
-  }
-  if (env.googleCredentialsPath) {
-    return { keyFilename: env.googleCredentialsPath };
-  }
-  return {};
-}
-
-async function getSpeechClient() {
-  if (speechClient) return speechClient;
-  const speech = (await import("@google-cloud/speech")).default;
-  speechClient = new speech.SpeechClient(googleAuthOptions());
-  return speechClient;
-}
+/** Where finished slices wait until the whole transcript is stored. */
+export const progressPrefix = (projectId) => `stt-progress/${projectId}/`;
 
 /**
  * Stage 2 — transcribe.
- * Extracts the audio in a single ffmpeg pass into raw mono 16 kHz PCM, then
- * transcribes fixed 55-second byte ranges serially — one STT request at a
- * time and at most one chunk payload in RAM, so neither CPU, memory, nor
- * disk scale with the number of chunks.
+ * Extracts the audio in a single ffmpeg pass into raw mono 16 kHz PCM, cuts it
+ * at quiet spots about every two minutes and transcribes a few slices at once.
+ * Only the slices in flight are in RAM (about 4 MB each).
+ *
+ * Every finished slice is saved. When the free allowance runs out this throws
+ * FreeLimitError, the worker parks the job until the allowance resets
+ * (src/index.js), and the next run only sends what is still missing.
  */
-export async function processTranscribe(job) {
+export async function processTranscribe(job, { signal } = {}) {
   const { projectId, jobRowId } = job.data;
   let localVideo = null;
   let pcmFile = null;
 
   try {
+    // Before anything heavy or charged: is there free allowance to work with?
+    await assertSttAvailable(MAX_SLICE_SECONDS);
     await setJobStatus(jobRowId, "active");
 
     const { data: project, error } = await supabaseAdmin
@@ -175,15 +178,20 @@ export async function processTranscribe(job) {
       probe && probe.duration > 0 ? probe.duration : storedDuration > 0 ? storedDuration : null;
     let durationKnown = Number.isFinite(durationSeconds) && durationSeconds > 0;
 
-    // Credits are per processed video, not per retry — only the first
-    // attempt pays, otherwise each failed retry burns more minutes.
     const commitDuration = async (seconds) => {
-      if (job.attemptsMade) return;
+      if (seconds > MAX_SOURCE_SECONDS) {
+        const err = new Error(
+          `This video is ${(seconds / 3600).toFixed(1)} hours long. The limit is ${MAX_SOURCE_SECONDS / 3600} hours, so split it and try again.`
+        );
+        err.unrecoverable = true;
+        throw err;
+      }
       await supabaseAdmin
         .from("projects")
         .update({ duration_seconds: seconds })
         .eq("id", projectId);
-      await deductCredits(project.user_id, seconds);
+      // Charges once per project, however often this stage runs.
+      await chargeProject(projectId, project.user_id, seconds);
     };
     if (durationKnown) {
       await commitDuration(durationSeconds);
@@ -196,12 +204,9 @@ export async function processTranscribe(job) {
 
     // 2. Extract the audio once, then slice it in memory. A full-length PCM
     // WAV takes ~115 MB per hour on disk, and re-running ffmpeg on a
-    // source-sized video once per 55-second chunk would saturate the
-    // constrained 0.2 vCPU service for the whole transcription. One pass
-    // writes raw mono 16 kHz PCM; each STT request then reads a fixed byte
-    // range (32 000 B/s × 55 s ≈ 1.7 MB, well under Google's 10 MiB inline
-    // and 60 s limits) through a single reused buffer.
-    const BYTES_PER_SECOND = 16000 * 2; // 16 kHz × 16-bit mono PCM on disk
+    // source-sized video once per slice would saturate the constrained
+    // 0.2 vCPU service for the whole transcription. One pass writes raw mono
+    // 16 kHz PCM (32 000 B/s); each slice is then a byte range of that file.
 
     // Disk pre-flight: raw mono 16 kHz PCM is exactly BYTES_PER_SECOND
     // (32 000 B/s ≈ 115 MB/hour). Failing HERE with a readable reason beats
@@ -309,10 +314,7 @@ export async function processTranscribe(job) {
     await cleanup(localVideo);
     localVideo = null;
 
-    const chunkSeconds = 55;
-    const chunkBytes = chunkSeconds * BYTES_PER_SECOND;
     const { size: pcmBytes } = await fs.stat(pcmFile);
-    const chunkCount = Math.ceil(pcmBytes / chunkBytes);
 
     if (!durationKnown) {
       // Ground truth from the audio itself: raw mono 16 kHz PCM is exactly
@@ -331,78 +333,40 @@ export async function processTranscribe(job) {
       await commitDuration(durationSeconds);
     }
 
-    const config = {
-      encoding: "LINEAR16",
-      sampleRateHertz: 16000,
-      languageCode: env.sttLanguage,
-      enableWordTimeOffsets: true,
-      enableAutomaticPunctuation: true,
-      model: "latest_long",
-    };
-    const toSeconds = (time) =>
-      time == null
-        ? 0
-        : typeof time === "number"
-          ? time
-          : Number(time.seconds ?? 0) + Number(time.nanos ?? 0) / 1e9;
-
-    const words = [];
-    const transcriptParts = [];
-    // Loudness envelope (one dBFS value per second) measured from the same
-    // PCM we already read for transcription. Clip intelligence turns it into
-    // per-line [energy:HIGH] tags, so shouting, laughter, crowd noise and
-    // gameplay spikes count even when the words alone look flat.
-    const envelope = [];
-    const client = await getSpeechClient();
-    const pcm = await fs.open(pcmFile, "r");
-    const buffer = Buffer.alloc(chunkBytes);
-    try {
-      for (let chunkIndex = 0; chunkIndex < chunkCount; chunkIndex++) {
-        const start = chunkIndex * chunkSeconds;
-        const { bytesRead } = await pcm.read(buffer, 0, chunkBytes, chunkIndex * chunkBytes);
-        pushLoudness(envelope, buffer, bytesRead, BYTES_PER_SECOND);
-        const [operation] = await client.longRunningRecognize({
-          audio: { content: buffer.subarray(0, bytesRead).toString("base64") },
-          config,
-        });
-        const [response] = await operation.promise();
-        for (const result of response.results ?? []) {
-          const alternative = result.alternatives?.[0];
-          if (!alternative) continue;
-          transcriptParts.push(alternative.transcript);
-          for (const word of alternative.words ?? []) {
-            words.push({
-              word: word.word,
-              start: toSeconds(word.startTime) + start,
-              end: toSeconds(word.endTime) + start,
-            });
-          }
-        }
-        job.log(
-          `Transcribed segment ${chunkIndex + 1} (${Math.min(start + chunkSeconds, durationSeconds).toFixed(0)} / ${durationSeconds.toFixed(0)}s)`
-        );
-      }
-    } finally {
-      await pcm.close().catch(() => {});
-    }
+    const { words, envelope, language } = await transcribePcm(pcmFile, pcmBytes, {
+      projectId,
+      signal,
+      log: (msg) => job.log(msg),
+    });
 
     await cleanup(pcmFile);
     pcmFile = null;
 
     if (words.length === 0) {
-      throw new Error("Transcription produced no words — is there speech in this video?");
+      const err = new Error("We couldn't hear any speech in this video.");
+      err.unrecoverable = true;
+      throw err;
     }
 
     const transcriptJson = {
-      transcript: transcriptParts.join(" "),
+      transcript: joinWords(words.map((w) => w.word)),
       words,
+      language,
       audio_envelope: { hop: 1, db: envelope },
     };
     const { error: updateError } = await supabaseAdmin
       .from("projects")
       .update({ transcript_json: transcriptJson })
       .eq("id", projectId);
-    if (updateError) throw updateError;
+    if (updateError) {
+      const err = new Error(`Could not save the transcript: ${updateError.message}`);
+      if (/maximum|too large|size|INVALID_ARGUMENT/i.test(updateError.message)) {
+        err.unrecoverable = true;
+        err.userMessage = "This video has more speech than we can store in one project. Split it in two and try again.";
+      }
+      throw err;
+    }
+    await clearProgress(projectId);
 
     if (project.project_mode === "transcript") {
       await setProjectStatus(projectId, "done");
@@ -417,30 +381,107 @@ export async function processTranscribe(job) {
     job.log(`Transcribed ${words.length} words`);
     return { projectId, wordCount: words.length };
   } catch (error) {
-    // Clean partial media even if download, extraction, or STT fails.
+    // Clean partial media even if download, extraction, or STT fails. The
+    // worker records the failure (or the wait) on the job and project.
     await cleanup(localVideo, pcmFile);
-    await setJobStatus(jobRowId, "failed", error.message);
-    await setProjectStatus(projectId, "failed", error.message);
     throw error;
   }
 }
 
+/** Forget saved slices: the transcript is stored, or the project is over. */
+export async function clearProgress(projectId) {
+  try {
+    const keys = await listByPrefix(progressPrefix(projectId));
+    if (keys.length) await r2Remove(keys);
+  } catch (err) {
+    console.warn(`[transcribe] could not remove saved slices: ${err.message}`);
+  }
+}
+
 /**
- * Append one RMS loudness value (integer dBFS, floor -90) per whole second of
- * 16-bit mono PCM in `buffer`. Chunks are whole seconds long, so seconds never
- * straddle two reads; a trailing partial second is measured as-is.
+ * Transcribe a raw PCM file slice by slice, a few at a time.
+ * @returns {{ words, envelope, language }}
  */
-function pushLoudness(envelope, buffer, bytesRead, bytesPerSecond) {
-  for (let off = 0; off + 2 <= bytesRead; off += bytesPerSecond) {
-    const end = Math.min(off + bytesPerSecond, bytesRead) & ~1;
-    let sum = 0;
-    let n = 0;
-    for (let i = off; i < end; i += 2) {
-      const v = buffer.readInt16LE(i) / 32768;
-      sum += v * v;
-      n++;
+export async function transcribePcm(pcmFile, pcmBytes, { projectId, signal, log = () => {} }) {
+  const file = await fs.open(pcmFile, "r");
+  const read = async (offset, length) => {
+    const buffer = Buffer.alloc(Math.min(length, pcmBytes - offset));
+    const { bytesRead } = await file.read(buffer, 0, buffer.length, offset);
+    return buffer.subarray(0, bytesRead);
+  };
+
+  try {
+    // Loudness envelope (one dBFS value per second). Clip intelligence turns
+    // it into per-line [energy:HIGH] tags, so shouting, laughter, crowd noise
+    // and gameplay spikes count even when the words alone look flat.
+    const envelope = [];
+    const block = 30 * BYTES_PER_SECOND;
+    for (let offset = 0; offset < pcmBytes; offset += block) {
+      const buffer = await read(offset, block);
+      for (let at = 0; at + 2 <= buffer.length; at += BYTES_PER_SECOND) {
+        envelope.push(Math.round(loudnessDb(buffer, at, Math.min(at + BYTES_PER_SECOND, buffer.length))));
+      }
     }
-    const rms = n ? Math.sqrt(sum / n) : 0;
-    envelope.push(rms > 0 ? Math.max(-90, Math.round(20 * Math.log10(rms))) : -90);
+
+    const slices = await planSlices(read, pcmBytes);
+    const keyOf = (s) => `${progressPrefix(projectId)}${s.from}-${s.to}.json`;
+    const saved = new Set(await listByPrefix(progressPrefix(projectId)));
+    const results = new Array(slices.length);
+    const todo = [];
+    let language = env.sttLanguage;
+
+    for (const [i, slice] of slices.entries()) {
+      if (saved.has(keyOf(slice))) {
+        results[i] = JSON.parse((await downloadBuffer(keyOf(slice))).toString("utf8"));
+        language ??= results[i].language;
+        continue;
+      }
+      const from = Math.floor(slice.from / BYTES_PER_SECOND);
+      const to = Math.ceil(slice.to / BYTES_PER_SECOND);
+      if (envelope.slice(from, to).every((db) => db <= SILENCE_DB)) results[i] = { words: [] };
+      else todo.push(i);
+    }
+
+    const run = async (i) => {
+      const slice = slices[i];
+      const out = await transcribeSlice(
+        await read(slice.from, slice.to - slice.from),
+        (slice.to - slice.from) / BYTES_PER_SECOND,
+        { offset: slice.from / BYTES_PER_SECOND, language }
+      );
+      await r2Upload(keyOf(slice), Buffer.from(JSON.stringify(out)), "application/json");
+      results[i] = out;
+      const done = results.filter(Boolean).length;
+      log(`Transcribed ${done} of ${slices.length} parts (${out.provider})`);
+      return out;
+    };
+
+    // Settle the language once, on a slice from the middle of the video, and
+    // use it everywhere: detected slice by slice, one odd two minutes can come
+    // back in another language.
+    if (!language && todo.length > 0) {
+      const [middle] = todo.splice(Math.floor(todo.length / 2), 1);
+      language = (await run(middle)).language;
+      log(`Language: ${language ?? "unknown"}`);
+    }
+
+    let failure = null;
+    const worker = async () => {
+      while (todo.length > 0 && !failure && !signal?.aborted) {
+        const i = todo.shift();
+        try {
+          await run(i);
+        } catch (err) {
+          failure ??= err; // the others finish what they started, then stop
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: env.sttParallel }, worker));
+    if (failure) throw failure;
+    if (signal?.aborted) throw new Error("Transcription was stopped because it ran too long");
+
+    return { words: results.flatMap((r) => r.words), envelope, language };
+  } finally {
+    await file.close().catch(() => {});
   }
 }
