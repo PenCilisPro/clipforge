@@ -15,7 +15,7 @@ import {
 const DEFAULT_FAQS = [
   {
     q: "What video formats and sources can I upload?",
-    a: "Paste a YouTube link (or most social/webinar links) and ClipForge fetches the video for you, or upload files directly — MP4, MOV, WEBM and MKV up to 4K are supported on every plan.",
+    a: "Paste a YouTube link (or most social/webinar links) and ClipForge fetches the video for you, or upload files directly — MP4, MOV, WEBM and MKV up to 1 GB, on every plan.",
   },
   {
     q: "How does the AI decide which clips to create?",
@@ -23,7 +23,7 @@ const DEFAULT_FAQS = [
   },
   {
     q: "Can I customize the caption style and branding?",
-    a: "Yes. Choose from preset styles (Classic, Karaoke, Bold Pop) with configurable font, color, position and animation. Pro and Business plans can add a logo watermark to every clip.",
+    a: "Yes. Choose from preset styles such as Classic, Karaoke and Bold Pop, then set the font, color, position and animation. Every style is on every plan.",
   },
   {
     q: "Which platforms can I schedule posts to?",
@@ -35,11 +35,11 @@ const DEFAULT_FAQS = [
   },
   {
     q: "Is there a free plan?",
-    a: "Yes. The Free plan includes 60 upload minutes per month, up to 3 clips per video and all core features with a small ClipForge watermark. No credit card required.",
+    a: "Yes. The Free plan includes 60 upload minutes per month, up to 5 clips per video and every caption style. No credit card required.",
   },
   {
     q: "How long does it take to process a video?",
-    a: "Processing is fully asynchronous. A 30-minute video typically finishes in 5–15 minutes: download and transcription run first, then AI analysis, then cloud rendering of each clip. You can close the tab — the dashboard shows live progress and notifies you when clips are ready.",
+    a: "It depends on the length of the video and how many are ahead of it. Download and transcription run first, then AI analysis, then each clip renders. You can close the tab: the dashboard shows live progress when you come back.",
   },
   {
     q: "Can I cancel or change my plan anytime?",

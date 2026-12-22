@@ -11,6 +11,23 @@ import { z } from "zod";
 
 export const CREDIT_STORE_KEY = "credit_store";
 
+/**
+ * What one hour of video costs to process at list price: rendering $0.03,
+ * speaker tracking $0.15, moving files $0.11, storage and database $0.04,
+ * rounded up. This counts on transcription and clip picking staying free; on
+ * Google's paid transcription an hour costs about $1.80 and every pack below
+ * would lose money. One credit is one minute of video.
+ */
+const COST_PER_HOUR_USD = 0.35;
+// Card processing, assumed at 5% plus $0.50 per sale.
+const FEE_RATE = 0.05;
+const FEE_FIXED_USD = 0.5;
+
+/** The lowest price that still covers `credits` and the payment fee. */
+export function breakEvenUsd(credits) {
+  return ((credits / 60) * COST_PER_HOUR_USD + FEE_FIXED_USD) / (1 - FEE_RATE);
+}
+
 const money = z.coerce.number().finite().min(0).max(100_000);
 // Blank / null means "not set". (z.coerce would turn null into 0.)
 const optionalMoney = z.preprocess(
@@ -57,9 +74,27 @@ export const creditStoreSchema = z
       for (const [label, v] of [["price", p.price], ["discount price", p.discount_price], ["event price", p.event_price]]) {
         if (v != null && v < store.min_purchase_usd) at(`${label} is below the $${store.min_purchase_usd} minimum`);
       }
+      const floor = breakEvenUsd(p.credits);
+      for (const [label, v] of [["price", p.price], ["discount price", p.discount_price], ["event price", p.event_price]]) {
+        if (v != null && v < floor) at(`${label} is below cost ($${floor.toFixed(2)} for ${p.credits} credits)`);
+      }
       if (p.discount_price != null && p.discount_price >= p.price) at("discount price must be lower than the price");
       if (p.event_price != null && p.event_price >= p.price) at("event price must be lower than the price");
     });
+
+    // Custom amounts are weakest at the minimum, where the fixed fee bites.
+    if (store.custom_enabled) {
+      const usd = store.min_purchase_usd;
+      const credits = Math.floor(usd * store.credits_per_usd * (1 + store.event.custom_bonus_percent / 100));
+      const perCredit = COST_PER_HOUR_USD / 60 / (1 - FEE_RATE);
+      if (usd < breakEvenUsd(credits) || 1 / store.credits_per_usd / (1 + store.event.custom_bonus_percent / 100) < perCredit) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["credits_per_usd"],
+          message: "Custom amounts would sell below cost: lower the credits per $1 or the event bonus",
+        });
+      }
+    }
   });
 
 export const DEFAULT_CREDIT_STORE = {
@@ -70,7 +105,9 @@ export const DEFAULT_CREDIT_STORE = {
     { id: "starter", name: "Starter", credits: 300, price: 3, discount_price: null, event_price: null, badge: null, active: true },
     { id: "creator", name: "Creator", credits: 1000, price: 9, discount_price: 8, event_price: null, badge: "Popular", active: true },
     { id: "studio", name: "Studio", credits: 2500, price: 20, discount_price: null, event_price: null, badge: null, active: true },
-    { id: "agency", name: "Agency", credits: 6000, price: 45, discount_price: 40, event_price: null, badge: "Best value", active: true },
+    // Off: 100 hours is about everything the free transcription allowance covers
+    // in a month, for all customers together.
+    { id: "agency", name: "Agency", credits: 6000, price: 45, discount_price: 40, event_price: null, badge: "Best value", active: false },
   ],
   event: { enabled: false, name: "", ends_at: null, custom_bonus_percent: 0 },
 };

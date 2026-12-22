@@ -18,7 +18,6 @@ import { useRouter } from "next/navigation";
 import {
   ChevronDown,
   ChevronLeft,
-  Columns2,
   Combine,
   Delete as DeleteIcon,
   PencilLine,
@@ -2133,20 +2132,6 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
                         </button>
                       );
                     })}
-                    <button
-                      disabled
-                      title="Coming soon"
-                      className="group cursor-not-allowed text-center opacity-50"
-                    >
-                      <span className="mb-1.5 block h-14 w-full overflow-hidden rounded-lg border border-white/10 p-1">
-                        <span className="flex h-full w-full items-center justify-center rounded-sm bg-zinc-800 text-zinc-400">
-                          <Columns2 className="h-4 w-4" />
-                        </span>
-                      </span>
-                      <span className="block text-[11px] leading-tight text-zinc-400">
-                        Split screen
-                      </span>
-                    </button>
                   </div>
                 </div>
 

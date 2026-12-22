@@ -176,7 +176,7 @@ const SMALL = [
     icon: Palette,
     title: "Your brand on every clip",
     description:
-      "Set the caption font, color, position and animation once, and add your logo as a watermark.",
+      "Set the caption font, color, outline and shadow once per project, and every clip follows.",
   },
   {
     icon: Cloud,
@@ -211,7 +211,7 @@ export function FeaturesGrid() {
           </MediaCard>
           <MediaCard
             title="Reframed to 9:16"
-            description="Every clip is cropped to vertical at 1080×1920, keeping the speaker in frame."
+            description="Every clip comes out vertical at 1080×1920. Move or zoom the frame in the editor, or keep the whole picture."
           >
             <ReframeMedia />
           </MediaCard>

@@ -116,7 +116,7 @@ const STEPS = [
     step: "3",
     title: "Clips render with captions",
     description:
-      "Each moment is reframed to 9:16 with the speaker centered and animated word-by-word captions burned in.",
+      "Each moment is cropped to 9:16 and gets animated word-by-word captions.",
     Visual: RenderVisual,
   },
   {

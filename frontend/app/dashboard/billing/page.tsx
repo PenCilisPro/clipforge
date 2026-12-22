@@ -128,7 +128,7 @@ export default function BillingPage() {
             <p className="text-xs text-muted-foreground">credits left</p>
             <Button asChild size="sm" className="mt-2">
               <Link href="/dashboard/billing/credits">
-                <PlusCircle className="h-4 w-4" /> Buy credits
+                <PlusCircle className="h-4 w-4" /> Credit packs
               </Link>
             </Button>
           </div>

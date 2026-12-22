@@ -457,7 +457,7 @@ export function DashboardShell({
             </Button>
             <Button asChild size="sm" className="hidden px-3 sm:inline-flex">
               <Link href="/dashboard/billing/credits">
-                <PlusCircle className="h-4 w-4" /> Add credits
+                <PlusCircle className="h-4 w-4" /> Credit packs
               </Link>
             </Button>
             <NotificationsBell />

@@ -30,10 +30,10 @@ const DEFAULT_TIERS = [
     tagline: "For trying things out",
     credits: "60 upload minutes / month",
     features: [
-      "Up to 3 clips per video",
-      "3 caption style presets",
-      "ClipForge watermark on clips",
+      "Up to 5 clips per video",
+      "Every caption style",
       "Download clips as MP4",
+      "One connected social account",
       "Community support",
     ],
     cta: "Start Free",
@@ -47,11 +47,10 @@ const DEFAULT_TIERS = [
     tagline: "For serious creators",
     credits: "600 upload minutes / month",
     features: [
-      "Up to 10 clips per video",
-      "All caption styles + logo watermark",
-      "No watermark on exports",
-      "Multi-platform scheduling",
-      "Priority cloud rendering",
+      "Up to 15 clips per video",
+      "Every caption style",
+      "Scheduled posting",
+      "Several connected social accounts",
       "Email support",
     ],
     cta: "Get Pro",
@@ -66,10 +65,7 @@ const DEFAULT_TIERS = [
     credits: "3,000 upload minutes / month",
     features: [
       "Everything in Pro",
-      "5 team seats",
-      "API access + webhooks",
-      "Custom brand kit presets",
-      "Social publishing for all platforms",
+      "5 times the minutes of Pro",
       "Dedicated support",
     ],
     cta: "Get Business",
@@ -79,6 +75,22 @@ const DEFAULT_TIERS = [
 ];
 
 type Tier = (typeof DEFAULT_TIERS)[number];
+
+/**
+ * Lines from the original plan seed that the product doesn't do. The live
+ * plans in the database may still list them, so they are left out here. Take a
+ * line off this list when the feature ships.
+ */
+const NOT_BUILT = new Set([
+  "5 team seats",
+  "API access + webhooks",
+  "Custom brand kit presets",
+  "Priority cloud rendering",
+  "3 caption style presets",
+  "ClipForge watermark on clips",
+  "All caption styles + logo watermark",
+  "No watermark on exports",
+]);
 
 interface PlanRow {
   name: string;
@@ -99,7 +111,7 @@ function toTier(plan: PlanRow): Tier {
     annual: Number(plan.annual_price),
     tagline: plan.tagline,
     credits: plan.credits_label,
-    features: plan.features ?? [],
+    features: (plan.features ?? []).filter((f) => !NOT_BUILT.has(f.trim())),
     cta: plan.cta_label,
     highlighted: plan.highlighted,
     icon: plan.icon ?? "sparkles",

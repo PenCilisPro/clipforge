@@ -13,9 +13,9 @@ import { cn } from "@/lib/utils";
  * and max clips per video). If an admin changes live pricing, update both.
  */
 const PLANS = [
-  { name: "Free", minutes: 60, clipsPerVideo: 3, price: 0 },
-  { name: "Pro", minutes: 600, clipsPerVideo: 10, price: 29 },
-  { name: "Business", minutes: 3000, clipsPerVideo: 10, price: 99 },
+  { name: "Free", minutes: 60, clipsPerVideo: 5, price: 0 },
+  { name: "Pro", minutes: 600, clipsPerVideo: 15, price: 29 },
+  { name: "Business", minutes: 3000, clipsPerVideo: 15, price: 99 },
 ] as const;
 
 function Slider({

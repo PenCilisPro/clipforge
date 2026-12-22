@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Check, Coins, PartyPopper, ShoppingCart } from "lucide-react";
+import { ArrowLeft, Check, Coins, PartyPopper } from "lucide-react";
 import { toast } from "sonner";
 
 import { apiFetch } from "@/lib/api";
@@ -16,7 +16,6 @@ import {
 import { cn, formatDateTime } from "@/lib/utils";
 import { Reveal } from "@/components/dashboard/reveal";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -72,11 +71,6 @@ export default function BuyCreditsPage() {
     return { label: pack.name, credits: pack.credits, bonus: 0, price: packPrice(pack, store).price };
   }, [store, selection, packs, customAmount, customValid]);
 
-  function checkout() {
-    // UI only for now: no payment processor is connected.
-    toast.info("Online checkout isn't live yet — check back soon.");
-  }
-
   if (loading) {
     return (
       <div className="mx-auto max-w-3xl space-y-4">
@@ -105,9 +99,9 @@ export default function BuyCreditsPage() {
         <BackLink />
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-bold">Buy credits</h1>
+            <h1 className="text-2xl font-bold">Credit packs</h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              One-time top-ups. Purchased credits add to your balance.
+              Not on sale yet. These are the planned one-time top-ups.
             </p>
           </div>
           {balance != null && (
@@ -265,9 +259,8 @@ export default function BuyCreditsPage() {
           ) : (
             <p className="flex-1 text-sm text-muted-foreground">Pick a pack or enter an amount.</p>
           )}
-          <Button onClick={checkout} disabled={!summary}>
-            <ShoppingCart className="h-4 w-4" /> Continue to checkout
-          </Button>
+          {/* No payment processor is connected yet, so there is nothing to press. */}
+          <p className="text-sm font-medium text-muted-foreground">Not on sale yet</p>
         </CardContent>
       </Card>
     </Reveal>
