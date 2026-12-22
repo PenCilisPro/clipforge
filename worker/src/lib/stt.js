@@ -221,5 +221,7 @@ export async function transcribeSlice(pcm, seconds, { offset = 0, language = nul
   }
 
   if (waits.length) throw new FreeLimitError(Math.min(...waits));
-  throw lastError ?? new Error("Transcription failed");
+  const failure = lastError ?? new Error("Transcription failed");
+  failure.userMessage = "The transcription service didn't work for this video. Please try again later.";
+  throw failure;
 }

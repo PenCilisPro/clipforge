@@ -360,6 +360,7 @@ export async function processTranscribe(job, { signal } = {}) {
       .eq("id", projectId);
     if (updateError) {
       const err = new Error(`Could not save the transcript: ${updateError.message}`);
+      err.userMessage = "We transcribed this video but couldn't save the result. Please try again later.";
       if (/exceeds the (?:maximum|limit)|longer than \d+ bytes|too large/i.test(updateError.message)) {
         err.unrecoverable = true;
         err.userMessage = "This video has more speech than we can store in one project. Split it in two and try again.";

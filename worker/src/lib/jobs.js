@@ -64,9 +64,11 @@ export async function recordStageFailure(job, error) {
     .eq("project_id", projectId)
     .limit(1);
   if (clipsError) throw clipsError;
+  // The dashboard shows both messages; the technical one is in the worker log.
+  const message = error.userMessage ?? error.message;
   if (clips?.length) await reconcileProjectDone(projectId);
-  else await failProject(projectId, error.userMessage ?? error.message);
-  await setJobStatus(jobRowId, "failed", error.message);
+  else await failProject(projectId, message);
+  await setJobStatus(jobRowId, "failed", message);
 }
 
 /** Free transcription is used up: show when this one carries on by itself. */

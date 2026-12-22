@@ -24,7 +24,9 @@ async function load() {
     if (err?.$metadata?.httpStatusCode === 404 || err?.name === "NoSuchKey" || err?.name === "NotFound") {
       return { events: {}, blocked: {} };
     }
-    throw new Error(`Could not read the free-transcription counter: ${err.message}`);
+    const failure = new Error(`Could not read the free-transcription counter: ${err.message}`);
+    failure.userMessage = "Transcription couldn't start because our storage didn't answer. Please try again later.";
+    throw failure;
   }
 }
 
