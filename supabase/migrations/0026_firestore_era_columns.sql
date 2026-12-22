@@ -62,6 +62,11 @@ begin
   else
     pid := new.project_id;
   end if;
+  -- A row moved to another project changes both projects.
+  if tg_op = 'UPDATE' and old.project_id is distinct from new.project_id
+     and old.project_id is not null then
+    update public.projects set activity_at = now () where id = old.project_id;
+  end if;
   if pid is not null then
     update public.projects set activity_at = now () where id = pid;
   end if;

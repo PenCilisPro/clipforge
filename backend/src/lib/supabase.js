@@ -16,6 +16,12 @@ const SUPABASE_URL = process.env.SUPABASE_URL?.trim();
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
 
 export const usingPostgres = Boolean(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY);
+if (!usingPostgres && (SUPABASE_URL || SUPABASE_SERVICE_ROLE_KEY)) {
+  console.error(
+    `[db] ${SUPABASE_URL ? "SUPABASE_SERVICE_ROLE_KEY" : "SUPABASE_URL"} is missing, ` +
+      "so the data stays on Cloud Firestore. Set both to use Supabase."
+  );
+}
 
 async function makeClient() {
   if (!usingPostgres) return createFirestoreClient();

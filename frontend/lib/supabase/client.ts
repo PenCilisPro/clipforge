@@ -49,33 +49,25 @@ const PROFILE_CLIENT_COLUMNS = [
   "onboarding_status",
 ];
 
+// Resolves once Firebase has restored (or ruled out) a signed-in session,
+// signed in or not, so signed-out visitors aren't held up.
 function authRestored(): Promise<void> {
-  return new Promise<void>((resolve) => {
-    if (auth.currentUser) return resolve();
-    const t = setTimeout(resolve, 3000);
-    const unsub = onAuthStateChanged(auth, (u) => {
-      if (u) {
-        clearTimeout(t);
-        unsub();
-        resolve();
-      }
-    });
-  });
+  return auth.authStateReady();
 }
 
 // Supabase only lets a Firebase token through its row policies once the
 // token carries role = "authenticated", which the backend sets on the
 // user's first API call. A token minted before that lacks it, so refresh
 // once (at most every 30 s) when the claim is missing.
-let lastForcedRefresh = 0;
+const lastForcedRefresh = new Map<string, number>();
 async function firebaseAccessToken(): Promise<string | null> {
   await authRestored();
   const user = auth.currentUser;
   if (!user) return null;
   const result = await user.getIdTokenResult();
   if (result.claims.role === "authenticated") return result.token;
-  if (Date.now() - lastForcedRefresh < 30_000) return result.token;
-  lastForcedRefresh = Date.now();
+  if (Date.now() - (lastForcedRefresh.get(user.uid) ?? 0) < 30_000) return result.token;
+  lastForcedRefresh.set(user.uid, Date.now());
   return user.getIdToken(true);
 }
 
@@ -471,9 +463,11 @@ function createClient() {
             const profile: Record<string, unknown> = { ...data };
             if (typeof data.display_name === "string") profile.display_name = data.display_name;
             if (usingPostgres) {
-              const allowed = Object.fromEntries(
-                Object.entries(profile).filter(([k]) => PROFILE_CLIENT_COLUMNS.includes(k))
-              );
+              const refused = Object.keys(profile).filter((k) => !PROFILE_CLIENT_COLUMNS.includes(k));
+              if (refused.length > 0) {
+                throw new Error(`These profile fields can't be changed here: ${refused.join(", ")}`);
+              }
+              const allowed = profile;
               if (Object.keys(allowed).length > 0) {
                 const { error } = await postgresClient()
                   .from("profiles")
@@ -554,18 +548,7 @@ function firestoreChannel(_name: string) {
       // Wait for Firebase auth to restore the session before building the
       // queries. On a hard reload auth.currentUser is still null here;
       // subscribing unscoped would hit Firestore rules and error.
-      const ready = new Promise<void>((resolve) => {
-        if (auth.currentUser) return resolve();
-        const t = setTimeout(resolve, 3000);
-        const unsub = onAuthStateChanged(auth, (u) => {
-          if (u) {
-            clearTimeout(t);
-            unsub();
-            resolve();
-          }
-        });
-      });
-      ready.then(() => {
+      authRestored().then(() => {
         if (removed) return;
         const user = auth.currentUser;
         const uid = user?.uid;

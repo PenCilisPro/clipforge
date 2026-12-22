@@ -30,6 +30,7 @@ import { createHash } from "node:crypto";
 import { createReadStream, existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 const OUT_DIR = path.resolve(process.env.EXPORT_DIR ?? "firestore-export");
 
@@ -98,12 +99,37 @@ export function toRow(table, docId, data) {
     const own = row.id && UUID_RE.test(String(row.id)) ? String(row.id) : null;
     row.id = own ?? (UUID_RE.test(docId) ? docId : uuidFor(table, docId));
   }
+  return row;
+}
+
+/**
+ * Point a row's references at the ids its parents were loaded with.
+ * `aliases` maps table → (document id or stored `id` field → row id), since
+ * a child may hold either. Unknown non-UUID values fall back to the same
+ * derivation toRow uses for a parent's id.
+ */
+export function resolveRefs(table, row, aliases = {}) {
   for (const [col, parent] of Object.entries(REFERENCES[table] ?? {})) {
     const v = row[col];
-    if (v === "") row[col] = null;
-    else if (v != null && !UUID_RE.test(String(v))) row[col] = uuidFor(parent, String(v));
+    if (v === undefined) continue;
+    if (v === null || v === "") {
+      row[col] = null;
+      continue;
+    }
+    const key = String(v);
+    const mapped = aliases[parent]?.get(key);
+    if (mapped) row[col] = mapped;
+    else if (!UUID_RE.test(key)) row[col] = uuidFor(parent, key);
   }
   return row;
+}
+
+/** Remember both names a parent document can be referenced by. */
+export function addAliases(aliases, table, docId, data, row) {
+  if (PRIMARY_KEY[table]) return;
+  const map = aliases[table] ?? (aliases[table] = new Map());
+  map.set(String(docId), row.id);
+  if (data?.id != null) map.set(String(data.id), row.id);
 }
 
 /** Postgres type for a field, from the values seen. */
@@ -134,7 +160,7 @@ function args() {
   return { cmd, flags, tables: only ? TABLES.filter((t) => only.includes(t)) : TABLES };
 }
 
-async function readRows(table) {
+async function readRows(table, aliases = {}) {
   const file = path.join(OUT_DIR, `${table}.jsonl`);
   if (!existsSync(file)) return null;
   const rows = [];
@@ -142,9 +168,22 @@ async function readRows(table) {
   for await (const line of rl) {
     if (!line.trim()) continue;
     const { id, data } = JSON.parse(line);
-    rows.push(toRow(table, id, data));
+    const row = toRow(table, id, data);
+    addAliases(aliases, table, id, data, row);
+    rows.push(resolveRefs(table, row, aliases));
   }
   return rows;
+}
+
+/** Aliases of every parent table, read from the export files (no Firestore reads). */
+async function parentAliases(tables) {
+  const aliases = {};
+  const parents = new Set(Object.values(REFERENCES).flatMap((r) => Object.values(r)));
+  for (const t of TABLES) {
+    if (!parents.has(t) || tables.includes(t)) continue;
+    await readRows(t, aliases);
+  }
+  return aliases;
 }
 
 // ---------------------------------------------------------------- export --
@@ -244,8 +283,9 @@ async function runCheck(tables) {
   const { url, key } = await supabase();
   const cols = await columns(url, key);
   const sql = [];
+  const aliases = await parentAliases(tables);
   for (const t of tables) {
-    const rows = await readRows(t);
+    const rows = await readRows(t, aliases);
     if (!rows) {
       console.log(`${t}: no export file, skipped`);
       continue;
@@ -282,13 +322,19 @@ async function runLoad(tables, flags) {
   const failedFile = path.join(OUT_DIR, "failed.jsonl");
   writeFileSync(failedFile, "");
   let failedTotal = 0;
+  const aliases = await parentAliases(tables);
   for (const t of tables) {
-    let rows = await readRows(t);
+    let rows = await readRows(t, aliases);
     if (!rows) {
       console.log(`${t}: no export file, skipped`);
       continue;
     }
-    const missing = missingColumns(t, rows, cols[t] ?? new Set());
+    if (!cols[t]) {
+      console.error(`${t}: table not found in Supabase. Run the migrations in supabase/migrations first.`);
+      process.exitCode = 3;
+      return;
+    }
+    const missing = missingColumns(t, rows, cols[t]);
     if (missing.length) {
       if (!flags["drop-unknown"]) {
         console.error(
@@ -341,7 +387,9 @@ async function main() {
   process.exitCode = 1;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Run when started as a script (not when imported by a test). Compare file
+// URLs, so paths with spaces or Windows drive letters match.
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   main().catch((e) => {
     console.error(e?.message ?? e);
     process.exitCode = 1;

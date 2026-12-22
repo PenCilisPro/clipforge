@@ -31,20 +31,32 @@ const auth = getAuth();
 let pageToken;
 let total = 0;
 let changed = 0;
+let failed = 0;
 do {
   const page = await auth.listUsers(1000, pageToken);
   for (const user of page.users) {
     total += 1;
     const claims = user.customClaims ?? {};
     if (claims.role === "authenticated") continue;
-    changed += 1;
-    if (write) await auth.setCustomUserClaims(user.uid, { ...claims, role: "authenticated" });
+    if (!write) {
+      changed += 1;
+      continue;
+    }
+    try {
+      await auth.setCustomUserClaims(user.uid, { ...claims, role: "authenticated" });
+      changed += 1;
+    } catch (e) {
+      failed += 1;
+      console.error(`${user.uid}: ${e?.message ?? e}`);
+    }
   }
   pageToken = page.pageToken;
 } while (pageToken);
 
 console.log(
   write
-    ? `Set role = "authenticated" on ${changed} of ${total} users.`
+    ? `Set role = "authenticated" on ${changed} of ${total} users.` +
+        (failed ? ` ${failed} failed (listed above); run again to retry them.` : "")
     : `${changed} of ${total} users need role = "authenticated". Run again with --write to set it.`
 );
+if (failed) process.exitCode = 1;
