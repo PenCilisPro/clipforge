@@ -9,22 +9,14 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isOwner() {
-      return signedIn() && resource == null
-        ? request.resource.data.user_id == request.auth.uid
-        : resource.data.user_id == request.auth.uid;
-    }
-
-    function ownerOrAdmin() {
-      return signedIn() &&
-        (resource == null
-          ? request.resource.data.user_id == request.auth.uid
-          : resource.data.user_id == request.auth.uid ||
-            request.auth.token.admin == true);
-    }
-
+    // The admin claim only counts on a confirmed email address.
     function isAdmin() {
-      return signedIn() && request.auth.token.admin == true;
+      return signedIn() && request.auth.token.admin == true
+        && request.auth.token.email_verified == true;
+    }
+
+    function mineOrAdmin() {
+      return signedIn() && (resource.data.user_id == request.auth.uid || isAdmin());
     }
 
     // ---- profiles ---------------------------------------------------------
@@ -81,58 +73,52 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Everything below is read-only in the browser. Changes go through the API.
     match /projects/{id} {
-      allow read: if ownerOrAdmin();
-      allow create: if isOwner();
-      allow update, delete: if ownerOrAdmin();
+      allow read: if mineOrAdmin();
+      allow write: if false;
     }
 
     match /clips/{id} {
-      allow read: if ownerOrAdmin();
-      allow create: if isOwner();
-      allow update, delete: if ownerOrAdmin();
+      allow read: if mineOrAdmin();
+      allow write: if false;
     }
 
-    // Pipeline jobs are written by the worker (admin SDK); browsers read only.
     match /jobs/{id} {
-      allow read: if ownerOrAdmin();
-      allow write: if isAdmin();
+      allow read: if mineOrAdmin();
+      allow write: if false;
     }
 
     match /scheduled_posts/{id} {
-      allow read: if ownerOrAdmin();
-      allow create: if isOwner();
-      allow update, delete: if ownerOrAdmin();
+      allow read: if mineOrAdmin();
+      allow write: if false;
     }
 
+    // Tokens are encrypted by the backend before they are stored here.
     match /social_connections/{id} {
-      allow read: if ownerOrAdmin();
-      // Tokens are encrypted by the backend via OAuth callbacks — the browser
-      // never writes connections directly. Keep writes admin-only.
-      allow write: if isAdmin();
+      allow read: if mineOrAdmin();
+      allow write: if false;
     }
 
     match /feedback/{id} {
-      allow read: if ownerOrAdmin() || isAdmin();
-      allow create: if isOwner();
-      allow update, delete: if isAdmin();
+      allow read: if mineOrAdmin();
+      allow write: if false;
     }
 
     match /upgrade_requests/{id} {
       allow read: if isAdmin();
-      allow create: if isOwner();
-      allow update, delete: if isAdmin();
+      allow write: if false;
     }
 
-    // Public catalog / branding, admin-managed.
+    // Public catalog and branding, edited through the admin API.
     match /pricing_plans/{id} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow write: if false;
     }
 
     match /app_branding/{id} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow write: if false;
     }
 
     match /{document=**} {

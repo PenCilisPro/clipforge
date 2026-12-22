@@ -21,6 +21,10 @@ export function errorHandler(err, req, res, next) {
   }
   if (err?.code === "FIRESTORE_TIMEOUT") {
     console.error(`[error] ${req.method} ${req.path}: Firestore didn't answer within ${err.timeoutMs} ms`);
+  } else if (err.status >= 400 && err.status < 500) {
+    // A bad request: the parser's error object carries the whole body, so log
+    // one line instead of what the user sent.
+    console.warn(`[error] ${req.method} ${req.path}: ${err.status} ${err.type ?? err.name}`);
   } else {
     console.error("[error]", err);
   }

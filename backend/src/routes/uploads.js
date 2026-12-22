@@ -1,6 +1,8 @@
 import { Router } from "express";
 import { z } from "zod";
 import { requireAuth } from "../middleware/auth.js";
+import { perUser } from "../middleware/security.js";
+import { isOwnPath } from "../lib/guards.js";
 import {
   presignPut,
   createMultipartUpload,
@@ -41,10 +43,11 @@ const presignSchema = z.object({
  * to the returned URL; the key is then passed to the normal project/clip
  * endpoints, which verify existence server-side.
  */
-router.post("/api/uploads/presign", requireAuth, async (req, res, next) => {
+// A split upload of a 1 GB file asks for about 26 links in a row.
+router.post("/api/uploads/presign", requireAuth, perUser(60), async (req, res, next) => {
   try {
     const { bucket, path, contentType } = presignSchema.parse(req.body);
-    if (!path.startsWith(`${req.user.id}/`)) {
+    if (!isOwnPath(path, req.user.id)) {
       return res.status(403).json({ error: "Upload path must be in your own folder" });
     }
     const allowed = ALLOWED_PREFIXES.find((b) => b.prefix === bucket);
@@ -67,13 +70,14 @@ router.post("/api/uploads/presign", requireAuth, async (req, res, next) => {
 // metadata calls hit this service: create, complete, abort.
 
 const multipartCreateSchema = presignSchema.extend({
-  partCount: z.coerce.number().int().min(2).max(10000),
+  // 1 GB in R2's smallest parts (5 MB) is 205; the website uses 64 MB parts.
+  partCount: z.coerce.number().int().min(2).max(210),
 });
 
-router.post("/api/uploads/multipart", requireAuth, async (req, res, next) => {
+router.post("/api/uploads/multipart", requireAuth, perUser(10), async (req, res, next) => {
   try {
     const { bucket, path, contentType, partCount } = multipartCreateSchema.parse(req.body);
-    if (!path.startsWith(`${req.user.id}/`)) {
+    if (!isOwnPath(path, req.user.id)) {
       return res.status(403).json({ error: "Upload path must be in your own folder" });
     }
     const allowed = ALLOWED_PREFIXES.find((b) => b.prefix === bucket);
@@ -103,11 +107,12 @@ const multipartCompleteSchema = z.object({
   parts: z
     .array(
       z.object({
-        partNumber: z.coerce.number().int().min(1).max(10000),
+        partNumber: z.coerce.number().int().min(1).max(210),
         etag: z.string().min(4).max(100),
       })
     )
-    .min(1),
+    .min(1)
+    .max(210),
 });
 
 router.post("/api/uploads/multipart/complete", requireAuth, async (req, res, next) => {
@@ -117,7 +122,7 @@ router.post("/api/uploads/multipart/complete", requireAuth, async (req, res, nex
     // bucket must be one the browser is allowed to write to at all.
     const bucket = key.split("/")[0];
     const allowed = ALLOWED_PREFIXES.find((b) => b.prefix === bucket);
-    if (!allowed || !key.startsWith(`${bucket}/${req.user.id}/`)) {
+    if (!allowed || !isOwnPath(key.slice(bucket.length + 1), req.user.id)) {
       return res.status(403).json({ error: "Upload path must be in your own folder" });
     }
     await completeMultipartUpload(key, uploadId, parts);
@@ -135,7 +140,7 @@ router.post("/api/uploads/multipart/abort", requireAuth, async (req, res, next) 
     const { key, uploadId } = multipartCompleteSchema.pick({ key: true, uploadId: true }).parse(req.body);
     const bucket = key.split("/")[0];
     const allowed = ALLOWED_PREFIXES.find((b) => b.prefix === bucket);
-    if (!allowed || !key.startsWith(`${bucket}/${req.user.id}/`)) {
+    if (!allowed || !isOwnPath(key.slice(bucket.length + 1), req.user.id)) {
       return res.status(403).json({ error: "Upload path must be in your own folder" });
     }
     // Best effort — orphaned parts are worse than a failed cleanup response.
