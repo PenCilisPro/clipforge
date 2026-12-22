@@ -60,7 +60,7 @@ export const MOMENTS: Moment[] = [
     spoken: 3,
     image: "studioWide",
     // A tighter punch-in on the host, like a real reframed clip.
-    crop: "crop=focalpoint&fp-x=0.45&fp-y=0.35&fp-z=1.7",
+    crop: "crop=focalpoint&fp-x=0.31&fp-y=0.35&fp-z=1.7",
     platform: "shorts",
     when: "Thu 17:00",
   },
