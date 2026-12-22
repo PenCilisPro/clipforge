@@ -164,7 +164,7 @@ export function CaptionStyleControls({
           <Label htmlFor="show-hook" className="text-xs font-medium">
             Hook text
           </Label>
-          <span className="text-muted-foreground">shows for the first 3 seconds</span>
+          <span className="text-muted-foreground">opens every clip; timing is set in the editor</span>
         </div>
       </div>
 

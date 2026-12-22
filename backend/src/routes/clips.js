@@ -115,6 +115,15 @@ const effectShape = {
   video_reframe: z.enum(["auto", "off"]).optional(),
   // On-screen text for the first seconds; "" = none.
   hook_caption: z.string().trim().max(80).optional(),
+  // Its time on screen, fades (seconds) and height (% of canvas; null = auto).
+  hook_style: z
+    .object({
+      seconds: z.coerce.number().finite().min(1).max(10),
+      fade_in: z.coerce.number().finite().min(0).max(2),
+      fade_out: z.coerce.number().finite().min(0).max(2),
+      y: z.number().finite().min(5).max(95).nullable(),
+    })
+    .optional(),
 };
 
 const regenerateSchema = z.object({
@@ -400,6 +409,7 @@ router.post("/api/clips/:id/edit", requireAuth, renderRateLimit, async (req, res
       "video_fit",
       "video_reframe",
       "hook_caption",
+      "hook_style",
     ]) {
       if (body[key] !== undefined) updates[key] = body[key];
     }
@@ -464,7 +474,7 @@ const CLIP_COPY_COLUMNS =
   "caption_shadow, caption_shadow_color, caption_shadow_size, caption_position, caption_size, caption_word_spacing, caption_letter_spacing, caption_words, caption_width, caption_anim, caption_x, caption_y, output_aspect, " +
   "video_fit, video_background_blur, video_scale, video_x, video_y, " +
   "video_volume, video_rotate, video_flip, video_brightness, video_contrast, video_saturation, " +
-  "srt_override, broll_json, text_overlays, segments, video_reframe, hook_caption, intel_json";
+  "srt_override, broll_json, text_overlays, segments, video_reframe, hook_caption, hook_style, intel_json";
 
 /** The hook a clip shows now: the user's own choice, else the AI's first. */
 function currentHook(clip) {
@@ -701,6 +711,7 @@ router.post("/api/clips/:id/duplicate", requireAuth, renderRateLimit, async (req
         text_overlays: clip.text_overlays,
         video_reframe: clip.video_reframe ?? null,
         hook_caption: currentHook(clip),
+        hook_style: clip.hook_style ?? null,
         segments: clip.segments ?? null,
         status: "queued",
       })

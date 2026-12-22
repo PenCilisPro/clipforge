@@ -250,28 +250,118 @@ export function buildReframeFilter(plan, { input, width, height, name }) {
   return { filter: parts.join(";\n"), out: "[rfout]", commands };
 }
 
+// ---- opening hook -----------------------------------------------------------
+// frontend/lib/hook.ts previews with the same numbers; keep the two in step
+// (worker/test/reframe.test.mjs compares them).
+
+export const hookFontSize = (width, height) => (height > width ? 80 : 60);
+
+// Kanit Bold's letter widths in 1/100 em: U+0020–007E, then Thai U+0E01–0E5B.
+const LATIN = "21 25 41 72 56 78 68 21 37 37 45 46 25 46 20 48 67 37 53 54 55 53 59 50 61 59 20 25 54 45 54 51 76 75 65 61 68 55 54 66 69 28 45 69 53 78 69 71 62 71 64 56 56 69 75 90 76 71 58 38 50 38 53 52 29 57 61 51 61 56 39 57 61 33 36 61 32 87 61 61 61 61 41 49 38 61 63 79 62 65 50 33 24 33 54".split(" ").map(Number);
+const THAI = "64 62 62 65 65 63 58 58 61 62 62 96 98 67 67 63 63 99 96 66 66 64 64 55 64 65 65 65 65 74 74 67 64 64 51 64 61 67 54 68 66 63 62 81 60 64 60 33 0 45 45 0 0 0 0 0 0 0 47 47 47 47 65 33 61 35 32 33 45 65 0 0 0 0 0 0 0 0 59 61 64 73 66 62 62 64 85 63 75 93 116".split(" ").map(Number);
+const letterWidth = (ch) => {
+  const c = ch.codePointAt(0);
+  if (MARK.test(ch)) return 0;
+  return (LATIN[c - 0x20] ?? THAI[c - 0xe01] ?? (c >= 0x2e80 ? 100 : 80)) / 100;
+};
+const MARK = new RegExp("\\p{M}", "u"); // sits on the letter before it
+const NO_SPACES = /[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u9fff]/;
+
 /**
- * Vertical center (0..1) for the opening hook caption: clear of the app's own
- * buttons, of the captions, and of faces when the tracker saw any.
+ * The hook split into evenly long lines. The editor and the renderer both draw
+ * exactly these, because neither breaks lines the same way on its own, and the
+ * renderer never breaks Thai, which has no spaces between words.
  */
-export function placeHook({ heads = [], splitScreen = false, captionPosition = "bottom", captionY = null, half = 0.06 }) {
+export function hookLines(text, width, height) {
+  const em = hookFontSize(width, height) / 1.58;
+  const measure = (s) => Array.from(s).reduce((sum, ch) => sum + letterWidth(ch) * em, 0);
+  const limit = width * 0.76;
+  const split = (s, granularity) => Array.from(new Intl.Segmenter("th", { granularity }).segment(s));
+  const units = [];
+  let prevWord = false;
+  for (const { segment, isWordLike } of split(text.replace(/\s+/g, " ").trim(), "word")) {
+    const last = units.length - 1;
+    const breakable = last < 0 || units[last].endsWith(" ") || (prevWord && isWordLike && NO_SPACES.test(segment));
+    // A single word wider than the screen has to split somewhere.
+    if (measure(segment) > limit) {
+      for (const { segment: g } of split(segment, "grapheme")) units.push(g);
+    } else if (breakable) units.push(segment);
+    else units[last] += segment;
+    prevWord = Boolean(isWordLike);
+  }
+  const fill = (units, max) => {
+    const lines = [""];
+    for (const unit of units) {
+      const last = lines.length - 1;
+      if (lines[last] && measure((lines[last] + unit).trimEnd()) > max) lines.push(unit);
+      else lines[last] += unit;
+    }
+    return lines.map((l) => l.trim());
+  };
+  // Fewest lines that fit, then the narrowest width that still needs no more.
+  const count = fill(units, limit).length;
+  const even = (from) => {
+    for (let max = limit * 0.3; max < limit + 1; max += limit * 0.02) {
+      const lines = fill(from, Math.min(max, limit));
+      if (lines.length === count && lines.every((l) => measure(l) <= limit)) return lines;
+    }
+    return null;
+  };
+  // Breaking at a space beats guessing where a Thai word ends, and lets people
+  // choose the break by typing one.
+  const phrases = [];
+  for (const unit of units) {
+    if (!phrases.length || phrases[phrases.length - 1].endsWith(" ")) phrases.push(unit);
+    else phrases[phrases.length - 1] += unit;
+  }
+  return even(phrases) ?? even(units) ?? fill(units, limit);
+}
+
+/** Half the block's height as a share of the canvas. */
+export function hookHalf(text, width, height) {
+  const size = hookFontSize(width, height);
+  return (hookLines(text, width, height).length * size + 2 * Math.round(size * 0.24)) / 2 / height;
+}
+
+/** clips.hook_style → safe numbers; both fades always fit the time on screen. */
+export function normalizeHookStyle(raw) {
+  const num = (v, min, max, fallback) =>
+    v == null || v === "" || !Number.isFinite(Number(v)) ? fallback : Math.min(max, Math.max(min, Number(v)));
+  const seconds = num(raw?.seconds, 1, 10, 3);
+  const maxFade = Math.min(2, seconds / 2);
+  return {
+    seconds,
+    fade_in: num(raw?.fade_in, 0, maxFade, 0),
+    fade_out: num(raw?.fade_out, 0, maxFade, Math.min(maxFade, 0.2)),
+    y: raw?.y == null ? null : num(raw.y, 5, 95, 17),
+  };
+}
+
+/**
+ * Vertical center (0..1) for the hook while the user hasn't placed it: near
+ * the top, unless that lands on the captions or on somebody's head. TikTok,
+ * Reels and Shorts cover about the top 9% and the bottom 22%.
+ */
+export function placeHook({ heads = [], splitScreen = false, captionPosition = "bottom", captionY = null, half = 0.052 }) {
   const captions =
     captionY != null ? [captionY / 100 - 0.07, captionY / 100 + 0.07]
     : captionPosition === "top" ? [0.06, 0.22]
     : captionPosition === "middle" ? [0.41, 0.59]
-    : [0.78, 1];
+    : [0.8, 1];
   const overlap = (a, b) => Math.max(0, Math.min(a[1], b[1]) - Math.max(a[0], b[0]));
-  // TikTok, Reels and Shorts cover roughly the top 8% and the bottom 25%.
-  const slots = splitScreen ? [0.5, 0.17, 0.68] : [0.17, 0.68, 0.6, 0.3, 0.5];
-  let best = slots[0];
+  const home = splitScreen ? 0.5 : 0.17;
+  let best = home;
   let bestCost = Infinity;
-  slots.forEach((y, order) => {
+  for (let i = 0; i <= 100; i++) {
+    const y = 0.09 + half + (i / 100) * (0.78 - 0.09 - 2 * half);
     const band = [y - half, y + half];
-    const onFaces = heads.length
-      ? heads.reduce((s, [, cy, , h]) => s + overlap(band, [cy - h / 2, cy + h / 2]), 0) / heads.length
-      : 0;
-    const cost = overlap(band, captions) * 20 + onFaces * 10 + order * 0.02;
-    if (cost < bestCost) { bestCost = cost; best = y; }
-  });
+    // The detector's box runs from forehead to chin, so add the hair above it.
+    const onHeads = heads.reduce(
+      (sum, [, cy, , h]) => sum + overlap(band, [cy - h / 2, cy + h / 2]) * 10 + overlap(band, [cy - h * 0.9, cy - h / 2]) * 6,
+      0
+    ) / (heads.length || 1);
+    const cost = overlap(band, captions) * 20 + onHeads + Math.abs(y - home) * 0.15;
+    if (cost < bestCost - 1e-9) { bestCost = cost; best = y; }
+  }
   return best;
 }

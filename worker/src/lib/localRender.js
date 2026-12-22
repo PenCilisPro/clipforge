@@ -1,7 +1,7 @@
 import { RENDER_STYLES, captionFont } from "./captions.js";
 import { aspectDimensions } from "./canvas.js";
 import { ensureTmpDir, tmpPath, TMP_DIR, runFfmpeg, cleanup, downloadToFile, probeMedia } from "./ffmpeg.js";
-import { wantsReframe, reframeAvailable, planReframe, buildReframeFilter, placeHook } from "./reframe.js";
+import { wantsReframe, reframeAvailable, planReframe, buildReframeFilter, placeHook, hookHalf, hookFontSize, hookLines, normalizeHookStyle } from "./reframe.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -120,7 +120,6 @@ const PREVIEW_INACTIVE_WHITE = "#d9d9d9"; // inactive words when color = "templa
 
 // Opening hook caption. Kanit covers Latin and Thai in one bold file.
 export const HOOK_FONT = "kanit";
-const HOOK_SECONDS = 3.2;
 
 // Active-word accent per BOXED template. The editor overlay draws no box, so
 // its fixed orange accent always reads — but burned into a same-hue template
@@ -275,8 +274,8 @@ export function buildAssSubtitles({
   // block near the end of this function for the exact rules.
   textOverlays = [],
   durationSeconds = 0,
-  // On-screen hook for the opening seconds: { text, y } with y = block center
-  // as a share of the canvas height (see placeHook), or null.
+  // On-screen hook for the opening seconds, or null: { text, y, seconds,
+  // fade_in, fade_out } with y = block center as a share of the canvas height.
   hook = null,
 }) {
   const font = captionFont(captionFontKey);
@@ -524,16 +523,16 @@ export function buildAssSubtitles({
   // captions and the user's own text.
   const hookText = assText(hook?.text ?? "");
   if (hookText) {
-    const size = height > width ? 80 : 60;
-    const side = Math.round(width * 0.12); // clears the button column on the right
-    const end = Math.min(HOOK_SECONDS, Math.max(1, Number(durationSeconds) || HOOK_SECONDS));
+    const size = hookFontSize(width, height);
+    const { seconds, fade_in, fade_out } = normalizeHookStyle(hook);
+    const end = Math.min(seconds, Number(durationSeconds) || seconds);
     overlayStyles.push(
       `Style: Hook,${captionFont(HOOK_FONT).family},${size},${assColor("#111111")},&H000000FF,` +
-        `${assColor("#ffffff")},&H00000000,0,0,0,0,100,100,0,0,3,${Math.round(size * 0.24)},0,5,${side},${side},0,1`
+        `${assColor("#ffffff")},&H00000000,0,0,0,0,100,100,0,0,3,${Math.round(size * 0.24)},0,5,0,0,0,1`
     );
     overlayEvents.push(
       `Dialogue: 2,${assTime(0)},${assTime(end)},Hook,,0,0,0,,` +
-        `{\\an5\\pos(${Math.round(width / 2)},${Math.round((hook.y ?? 0.17) * height)})\\fad(0,200)}${hookText}`
+        `{\\an5\\pos(${Math.round(width / 2)},${Math.round((hook.y ?? 0.17) * height)})\\fad(${Math.round(fade_in * 1000)},${Math.round(fade_out * 1000)})\\q2}${hookLines(hookText, width, height).join("\\N")}`
     );
   }
 
@@ -902,7 +901,7 @@ export function buildFilterGraph({
     parts.push(`[${prev}][wm]overlay=x=main_w-overlay_w-36:y=36:enable='between(t,0,${fmt(durationSeconds)})'[owm]`);
     prev = "owm";
   }
-  parts.push(`[${prev}]subtitles=${assFile}:fontsdir=fonts[vout]`);
+  parts.push(`[${prev}]ass=${assFile}:fontsdir=fonts:shaping=complex[vout]`);
   return parts.join(";\n");
 }
 
@@ -958,6 +957,8 @@ async function renderOnce(spec, outputRel, { width, height, withMusic }) {
     videoSaturation = 0,
     // On-screen hook text for the opening seconds ("" = none).
     hookCaption = "",
+    // How long it stays, how it fades and where it sits (clips.hook_style).
+    hookStyle = null,
   } = spec;
 
   await ensureFont(captionFontKey);
@@ -1046,6 +1047,21 @@ async function renderOnce(spec, outputRel, { width, height, withMusic }) {
     : null;
   for (const c of framed?.commands ?? []) await fs.writeFile(path.join(TMP_DIR, c.file), c.text, "utf8");
 
+  const hookLook = normalizeHookStyle(hookStyle);
+  const hookY = !hookCaption
+    ? null
+    : hookLook.y != null
+      ? hookLook.y / 100
+      : placeHook({
+          heads: plan?.heads,
+          splitScreen: plan?.shots?.[0]?.layout === "split",
+          captionPosition,
+          captionY: captionX != null && captionY != null ? Number(captionY) : null,
+          half: hookHalf(hookCaption, width, height),
+        });
+  // Reported back so the editor can show an automatic hook where it really is.
+  if (hookY != null && hookLook.y == null) console.log(`[local-render] hook_y ${(hookY * 100).toFixed(1)}`);
+
   const assRel = `captions-${path.basename(outputRel, ".mp4")}.ass`;
   await fs.writeFile(
     path.join(TMP_DIR, assRel),
@@ -1073,17 +1089,7 @@ async function renderOnce(spec, outputRel, { width, height, withMusic }) {
       durationSeconds,
       width,
       height,
-      hook: hookCaption
-        ? {
-            text: hookCaption,
-            y: placeHook({
-              heads: plan?.heads,
-              splitScreen: plan?.shots?.[0]?.layout === "split",
-              captionPosition,
-              captionY: captionX != null && captionY != null ? Number(captionY) : null,
-            }),
-          }
-        : null,
+      hook: hookCaption ? { ...hookLook, text: hookCaption, y: hookY } : null,
     }),
     "utf8"
   );

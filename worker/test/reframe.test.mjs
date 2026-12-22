@@ -1,7 +1,10 @@
-// node --test worker/test/reframe.test.mjs   (no packages needed)
+// node --test worker/test/reframe.test.mjs   (Node 22.18+, no packages needed)
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildReframeFilter, displaySize, pinFrameRate, placeHook, wantsReframe } from "../src/lib/reframe.js";
+import {
+  buildReframeFilter, displaySize, hookFontSize, hookHalf, hookLines, normalizeHookStyle, pinFrameRate, placeHook, wantsReframe,
+} from "../src/lib/reframe.js";
+import * as editor from "../../frontend/lib/hook.ts";
 
 const HD = { src: { width: 1920, height: 1080 }, fps: { text: "25/1", value: 25 } };
 const build = (shots) =>
@@ -53,13 +56,63 @@ test("rotated phone video reports its displayed size", () => {
   assert.deepEqual(displaySize({ width: 1440, height: 1080, sample_aspect_ratio: "4:3" }), { width: 1920, height: 1080 });
 });
 
-test("the hook avoids captions, faces and the app's own buttons", () => {
-  assert.equal(placeHook({}), 0.17);
-  assert.equal(placeHook({ splitScreen: true, heads: [[0.5, 0.22, 0.3, 0.2], [0.5, 0.72, 0.3, 0.2]] }), 0.5);
-  assert.ok(placeHook({ heads: [[0.5, 0.2, 0.4, 0.3]] }) > 0.5, "face at the top");
-  assert.ok(placeHook({ captionPosition: "top" }) > 0.25, "captions at the top");
+const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 0.02, `${msg ?? ""} got ${a}, wanted about ${b}`);
+
+test("the hook sits near the top until something is in the way", () => {
+  near(placeHook({}), 0.17);
+  near(placeHook({ splitScreen: true, heads: [[0.5, 0.22, 0.3, 0.2], [0.5, 0.72, 0.3, 0.2]] }), 0.5);
+  assert.ok(placeHook({ captionPosition: "top" }) > 0.25);
+});
+
+test("the hook stays off heads, hair included", () => {
+  // A close-up: forehead to chin fills 18% to 62% of the frame.
+  const y = placeHook({ heads: [[0.5, 0.4, 0.8, 0.44]] });
+  assert.ok(y - 0.052 >= 0.62, `below the chin, got ${y}`);
+  // A smaller face lower down leaves the top free.
+  near(placeHook({ heads: [[0.5, 0.5, 0.3, 0.2]] }), 0.17);
+});
+
+test("the hook always stays inside the area the apps leave free", () => {
   for (const captionPosition of ["top", "middle", "bottom"]) {
-    const y = placeHook({ captionPosition, heads: [[0.5, 0.35, 0.5, 0.4]] });
-    assert.ok(y >= 0.15 && y <= 0.7, `${captionPosition}: ${y}`);
+    for (const cy of [0.2, 0.35, 0.5, 0.7]) {
+      const y = placeHook({ captionPosition, heads: [[0.5, cy, 0.6, 0.4]] });
+      assert.ok(y - 0.052 >= 0.089 && y + 0.052 <= 0.781, `${captionPosition} ${cy}: ${y}`);
+    }
+  }
+});
+
+test("hook timing defaults to 3 seconds and fades never outlast it", () => {
+  assert.deepEqual(normalizeHookStyle(null), { seconds: 3, fade_in: 0, fade_out: 0.2, y: null });
+  assert.deepEqual(normalizeHookStyle({ seconds: 1, fade_in: 2, fade_out: 2, y: 40 }), { seconds: 1, fade_in: 0.5, fade_out: 0.5, y: 40 });
+  assert.equal(normalizeHookStyle({ seconds: 99 }).seconds, 10);
+});
+
+test("hook lines are even, lose no letters and break Thai between words", () => {
+  assert.deepEqual(hookLines("She waited ten years to say this out loud", 1080, 1920), ["She waited ten years", "to say this out loud"]);
+  assert.deepEqual(hookLines("Short one", 1080, 1920), ["Short one"]);
+  const thai = "ทำไมเธอถึงรอมานานสิบปีกว่าจะกล้าพูดเรื่องนี้ออกมา";
+  const lines = hookLines(thai, 1080, 1920);
+  assert.equal(lines.length, 2);
+  assert.equal(lines.join(""), thai);
+  assert.equal(hookLines("x".repeat(80), 1080, 1920).join(""), "x".repeat(80));
+  assert.deepEqual(hookLines("", 1080, 1920), [""]);
+});
+
+test("the editor previews exactly what the renderer draws", () => {
+  for (const raw of [null, {}, { seconds: 1, fade_in: 2 }, { seconds: 7.5, fade_in: 0.4, fade_out: 1.9, y: 3 }, { seconds: "x", y: null }]) {
+    assert.deepEqual(editor.normalizeHookStyle(raw), normalizeHookStyle(raw));
+  }
+  for (const text of ["Short", "A hook that runs over two lines easily", "x".repeat(80), "ทำไมเธอถึงรอมานานสิบปี กว่าจะกล้าพูดเรื่องนี้ออกมา?"]) {
+    for (const [w, h] of [[1080, 1920], [1080, 1080], [1920, 1080]]) {
+      assert.equal(editor.hookFontSize(w, h), hookFontSize(w, h));
+      assert.deepEqual(editor.hookLines(text, w, h), hookLines(text, w, h));
+      const half = hookHalf(text, w, h);
+      assert.equal(editor.hookHalf(text, w, h), half);
+      for (const captionPosition of ["top", "middle", "bottom"]) {
+        for (const captionY of [null, 20, 60]) {
+          assert.equal(editor.autoHookY(half, captionPosition, captionY), placeHook({ captionPosition, captionY, half }));
+        }
+      }
+    }
   }
 });

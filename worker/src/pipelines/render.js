@@ -274,6 +274,7 @@ export async function processRender(job) {
       // rotation below switches it off by itself, see lib/reframe.js.
       reframe: (clip.video_reframe ?? project.video_reframe) === "off" ? "off" : "auto",
       hookCaption: resolveHookCaption(clip, project),
+      hookStyle: clip.hook_style ?? null,
       // CapCut-style frame zoom & pan (editor "Frame" tab). video_scale is %
       // of the fitted frame (100 = untouched), video_x/y are pan offsets as %
       // of the output canvas. The local/Modal renderer scales the fitted

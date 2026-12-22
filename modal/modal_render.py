@@ -231,6 +231,11 @@ def render_clip(payload: dict) -> dict:
             status[render_id] = {"status": "failed", "error": message, "createdAt": time.time()}
             _notify(webhook_url, {"id": render_id, "status": "failed", "error_message": message})
             raise RuntimeError(message)
+    # Height of an automatically placed hook, so the editor can show it there.
+    hook_y = None
+    for line in stdout.splitlines():
+        if line.startswith("[local-render] hook_y "):
+            hook_y = line.split()[-1]
     stored_path = os.path.join(RENDERS_DIR, f"{render_id}.mp4")
     # /tmp and the Volume are different filesystems — rename (os.replace)
     # fails with EXDEV; shutil.move copies across the boundary instead.
@@ -241,6 +246,7 @@ def render_clip(payload: dict) -> dict:
         "status": "done",
         "error": None,
         "file": f"{render_id}.mp4",
+        "hook_y": hook_y,
         "createdAt": time.time(),
     }
     print(f"[modal-render] {render_id} done ({os.path.getsize(stored_path)} bytes)")
@@ -249,6 +255,8 @@ def render_clip(payload: dict) -> dict:
     # polls /status, so a failed callback only costs latency.
     download_url = payload.get("downloadUrl")
     if download_url:
+        if hook_y is not None:
+            download_url += f"?hook_y={hook_y}"
         _notify(webhook_url, {"id": render_id, "status": "done", "url": download_url})
 
     return {"renderId": render_id, "file": f"{render_id}.mp4"}
@@ -314,7 +322,11 @@ def web():
         if not record:
             return JSONResponse({"status": "rendering", "error": None})
         return JSONResponse(
-            {"status": record.get("status", "rendering"), "error": record.get("error")}
+            {
+                "status": record.get("status", "rendering"),
+                "error": record.get("error"),
+                "hook_y": record.get("hook_y"),
+            }
         )
 
     @web_app.get("/download/{render_id}")

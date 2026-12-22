@@ -1,3 +1,5 @@
+import type { HookStyle } from "./hook";
+
 export type Plan = "free" | "pro" | "business";
 
 export interface Profile {
@@ -174,6 +176,10 @@ export interface Clip {
   video_reframe?: "auto" | "off" | null;
   /** On-screen text for the opening seconds: "" = none, null = the AI's first hook. */
   hook_caption?: string | null;
+  /** The hook's time on screen, fades and height (see lib/hook.ts); null = defaults. */
+  hook_style?: Partial<HookStyle> | null;
+  /** Where the last render put an automatically placed hook, % of the canvas height. */
+  hook_auto_y?: number | null;
   /** Vertical caption placement on the canvas. */
   caption_position?: "top" | "middle" | "bottom";
   /** Explicit caption font size in px; 0/undefined = template default. */
