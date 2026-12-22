@@ -9,7 +9,7 @@ import { PlatformIcon, type Platform } from "@/components/landing/platform-icons
  * Always dark, like the real clip editor.
  */
 
-const SOURCE_SECONDS = 3767; // 1:02:47
+export const SOURCE_SECONDS = 3767; // 1:02:47
 
 type Moment = {
   n: number;
