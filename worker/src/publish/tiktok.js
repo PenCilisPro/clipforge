@@ -48,6 +48,12 @@ export async function publishToTikTok({ accessToken, caption, videoUrl }) {
       },
       body: JSON.stringify({ publish_id: publishId }),
     });
+    if (statusRes.status === 401 || statusRes.status === 403) {
+      // Asking again won't help, and the video may well be up already.
+      throw new Error(
+        `TikTok accepted the video but then refused to say whether it posted (HTTP ${statusRes.status}). Check your TikTok profile before posting it again.`
+      );
+    }
     const body = await statusRes.text();
     let data;
     try {

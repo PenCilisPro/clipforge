@@ -214,8 +214,7 @@ export default function DashboardHome() {
     );
   }
 
-  // Returning users get their projects right under the input card — the
-  // tool chips step aside once they've shipped.
+  // Returning users get their projects right under the input card.
   const veteran = (projects?.length ?? 0) > 0;
 
   const projectsBlock = (

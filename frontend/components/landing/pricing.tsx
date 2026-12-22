@@ -76,6 +76,14 @@ const DEFAULT_TIERS = [
 
 type Tier = (typeof DEFAULT_TIERS)[number];
 
+/** Lines the live plans may still carry from the first seed, as they are now. */
+const UPDATED: Record<string, string> = {
+  "Up to 3 clips per video": "Up to 5 clips per video",
+  "Up to 10 clips per video": "Up to 15 clips per video",
+  "Multi-platform scheduling": "Scheduled posting",
+  "Social publishing for all platforms": "Several connected social accounts",
+};
+
 /**
  * Lines from the original plan seed that the product doesn't do. The live
  * plans in the database may still list them, so they are left out here. Take a
@@ -111,7 +119,7 @@ function toTier(plan: PlanRow): Tier {
     annual: Number(plan.annual_price),
     tagline: plan.tagline,
     credits: plan.credits_label,
-    features: (plan.features ?? []).filter((f) => !NOT_BUILT.has(f.trim())),
+    features: (plan.features ?? []).map((f) => UPDATED[f.trim()] ?? f).filter((f) => !NOT_BUILT.has(f.trim())),
     cta: plan.cta_label,
     highlighted: plan.highlighted,
     icon: plan.icon ?? "sparkles",

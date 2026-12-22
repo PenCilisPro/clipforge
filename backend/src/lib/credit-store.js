@@ -46,7 +46,8 @@ const packSchema = z.object({
   active: z.coerce.boolean().default(true),
 });
 
-export const creditStoreSchema = z
+/** What a store looks like. Prices are checked against cost only when saving. */
+const storeSchema = z
   .object({
     min_purchase_usd: money.refine((v) => v >= 0.5, "Minimum purchase must be at least $0.50"),
     custom_enabled: z.coerce.boolean().default(true),
@@ -74,28 +75,45 @@ export const creditStoreSchema = z
       for (const [label, v] of [["price", p.price], ["discount price", p.discount_price], ["event price", p.event_price]]) {
         if (v != null && v < store.min_purchase_usd) at(`${label} is below the $${store.min_purchase_usd} minimum`);
       }
-      const floor = breakEvenUsd(p.credits);
-      for (const [label, v] of [["price", p.price], ["discount price", p.discount_price], ["event price", p.event_price]]) {
-        if (v != null && v < floor) at(`${label} is below cost ($${floor.toFixed(2)} for ${p.credits} credits)`);
-      }
       if (p.discount_price != null && p.discount_price >= p.price) at("discount price must be lower than the price");
       if (p.event_price != null && p.event_price >= p.price) at("event price must be lower than the price");
     });
+  });
 
-    // Custom amounts are weakest at the minimum, where the fixed fee bites.
-    if (store.custom_enabled) {
-      const usd = store.min_purchase_usd;
-      const credits = Math.floor(usd * store.credits_per_usd * (1 + store.event.custom_bonus_percent / 100));
-      const perCredit = COST_PER_HOUR_USD / 60 / (1 - FEE_RATE);
-      if (usd < breakEvenUsd(credits) || 1 / store.credits_per_usd / (1 + store.event.custom_bonus_percent / 100) < perCredit) {
+const packPrices = (p) => [["price", p.price], ["discount price", p.discount_price], ["event price", p.event_price]];
+const packBelowCost = (p) => packPrices(p).some(([, v]) => v != null && v < breakEvenUsd(p.credits));
+
+function customBelowCost(store) {
+  // Weakest at the minimum, where the fixed fee bites. The bonus counts only
+  // while an event is on; switching one on saves the store again.
+  const perUsd = store.credits_per_usd * (1 + (store.event.enabled ? store.event.custom_bonus_percent : 0) / 100);
+  const usd = store.min_purchase_usd;
+  const perCredit = COST_PER_HOUR_USD / 60 / (1 - FEE_RATE);
+  return usd < breakEvenUsd(Math.floor(usd * perUsd)) || 1 / perUsd < perCredit;
+}
+
+/** For saving: the same shape, and nothing sells below cost. */
+export const creditStoreSchema = storeSchema.superRefine((store, ctx) => {
+  store.packs.forEach((p, i) => {
+    const floor = breakEvenUsd(p.credits);
+    for (const [label, v] of packPrices(p)) {
+      if (v != null && v < floor) {
         ctx.addIssue({
           code: "custom",
-          path: ["credits_per_usd"],
-          message: "Custom amounts would sell below cost: lower the credits per $1 or the event bonus",
+          path: ["packs", i],
+          message: `${p.name}: ${label} is below cost ($${floor.toFixed(2)} for ${p.credits} credits)`,
         });
       }
     }
   });
+  if (store.custom_enabled && customBelowCost(store)) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["credits_per_usd"],
+      message: "Custom amounts would sell below cost: lower the credits per $1 or the event bonus",
+    });
+  }
+});
 
 export const DEFAULT_CREDIT_STORE = {
   min_purchase_usd: 3,
@@ -112,11 +130,22 @@ export const DEFAULT_CREDIT_STORE = {
   event: { enabled: false, name: "", ends_at: null, custom_bonus_percent: 0 },
 };
 
-/** Parse the stored JSON, falling back to defaults if missing or invalid. */
+/**
+ * Parse the stored JSON, falling back to defaults if missing or invalid. A
+ * store saved before the cost check keeps its packs, but the ones below cost
+ * are switched off until they are priced again.
+ */
 export function parseStoredCreditStore(raw) {
   try {
-    const parsed = creditStoreSchema.safeParse(JSON.parse(raw ?? "null"));
-    if (parsed.success) return parsed.data;
+    const parsed = storeSchema.safeParse(JSON.parse(raw ?? "null"));
+    if (parsed.success) {
+      const store = parsed.data;
+      return {
+        ...store,
+        custom_enabled: store.custom_enabled && !customBelowCost(store),
+        packs: store.packs.map((p) => (packBelowCost(p) ? { ...p, active: false } : p)),
+      };
+    }
   } catch {
     // fall through
   }
