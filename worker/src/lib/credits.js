@@ -71,8 +71,9 @@ export async function chargeProject(projectId, userId, seconds) {
 }
 
 /**
- * Give back whatever this project paid. Safe to call again: the second call
- * moves nothing and returns the same amount.
+ * Give back whatever this project paid, unless a monthly refill has reset the
+ * balance since. Safe to call again: the second call moves nothing and returns
+ * the same amount.
  */
 export async function refundProject(projectId) {
   if (onPostgres()) return callFunction("refund_project", { p_project_id: projectId });
@@ -83,11 +84,18 @@ export async function refundProject(projectId) {
       if (!snap.exists) return 0;
       const charge = snap.data();
       const credits = Number(charge.credits) || 0;
-      if (credits <= 0 || charge.refunded_at) return credits;
+      if (credits <= 0) return 0;
 
       const profileRef = db().collection("profiles").doc(charge.user_id);
       const profile = await tx.get(profileRef);
       if (!profile.exists) return 0;
+      // A monthly refill since the charge has already made up for it.
+      const refilled = Date.parse(profile.data().credits_refreshed_at) > Date.parse(charge.charged_at);
+      if (charge.refunded_at) return refilled ? 0 : credits;
+      if (refilled) {
+        tx.update(chargeRef, { refunded_at: nowIso() });
+        return 0;
+      }
       const balance = Number(profile.data().credits_remaining) || 0;
       tx.update(profileRef, { credits_remaining: balance + credits, updated_at: nowIso() });
       tx.update(chargeRef, { refunded_at: nowIso() });

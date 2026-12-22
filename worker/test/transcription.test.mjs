@@ -77,6 +77,14 @@ test("Thai fragments become words, and join without spaces", () => {
   assert.equal(joinWords(["ใช้", "iPhone", "ดี"]), "ใช้ iPhone ดี");
 });
 
+test("English inside Thai keeps its spaces, whole or in pieces", () => {
+  const cut = (text, parts) =>
+    segmentsToWords([{ text, start: 0, end: 4, words: parts.map((word, i) => ({ word, start: i, end: i + 1 })) }], { language: "th" }).map((w) => w.word);
+  assert.deepEqual(cut(" ผม I love", ["ผม", "I", "love"]), ["ผม", "I", "love"]);
+  assert.deepEqual(cut(" ผม founders", ["ผม", " foun", "ders"]), ["ผม", "founders"]);
+  assert.equal(joinWords(["𠮷", "𠮷"]), "𠮷𠮷");
+});
+
 test("a pause starts a new caption", () => {
   const cues = groupWordsIntoCues([
     { word: "before", start: 0, end: 0.4 },

@@ -61,7 +61,9 @@ export function nextSlot(provider, seconds, now = Date.now()) {
 /** Book `seconds` of audio. Resolves to null when booked, else the time to wait for. */
 export function reserve(provider, seconds, now = Date.now()) {
   return exclusive(async () => {
-    state ??= await load();
+    // Read the stored counter every time: during a deploy the old and the new
+    // worker run side by side for a moment.
+    state = await load();
     const at = slotFor(provider, seconds, now);
     if (at > now) return at;
     const recent = (state.events[provider] ?? []).filter(([t]) => t >= now - DAY);
@@ -79,9 +81,14 @@ export function reserve(provider, seconds, now = Date.now()) {
 /** The provider itself said "no more until X". Trust it over our own count. */
 export function blockUntil(provider, at) {
   return exclusive(async () => {
-    state ??= await load();
+    state = await load();
     state.blocked[provider] = at;
-    await save();
+    try {
+      await save();
+    } catch (err) {
+      state = null;
+      throw err;
+    }
   });
 }
 

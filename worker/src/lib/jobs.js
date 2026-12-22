@@ -48,7 +48,12 @@ export async function failProject(projectId, message) {
 export async function recordStageFailure(job, error) {
   const { projectId, jobRowId } = job.data;
   if (!isFinalAttempt(job, error)) {
-    await setJobStatus(jobRowId, "queued");
+    if (jobRowId) {
+      await supabaseAdmin
+        .from("jobs")
+        .update({ status: "queued", error_message: null, waiting_until: null })
+        .eq("id", jobRowId);
+    }
     return;
   }
   await failProject(projectId, error.userMessage ?? error.message);

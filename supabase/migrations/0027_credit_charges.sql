@@ -65,18 +65,29 @@ language plpgsql
 set search_path = public
 as $$
 declare
-  charge public.credit_charges%rowtype;
+  charge       public.credit_charges%rowtype;
+  refreshed_at timestamptz;
+  refilled     boolean;
 begin
+  -- Same lock order as charge_project (profile, then charge), so the two can't
+  -- deadlock.
+  select credits_refreshed_at into refreshed_at from public.profiles
+   where id = (select user_id from public.credit_charges where project_id = p_project_id)
+   for update;
   select * into charge from public.credit_charges where project_id = p_project_id for update;
   if charge.project_id is null then
     return 0;
   end if;
+  -- A monthly refill since the charge has already made up for it.
+  refilled := coalesce(refreshed_at > charge.charged_at, false);
   if charge.credits > 0 and charge.refunded_at is null then
-    update public.profiles set credits_remaining = coalesce(credits_remaining, 0) + charge.credits
-     where id = charge.user_id;
+    if not refilled then
+      update public.profiles set credits_remaining = coalesce(credits_remaining, 0) + charge.credits
+       where id = charge.user_id;
+    end if;
     update public.credit_charges set refunded_at = now() where project_id = p_project_id;
   end if;
-  return charge.credits;
+  return case when refilled then 0 else charge.credits end;
 end;
 $$;
 

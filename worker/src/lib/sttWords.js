@@ -9,11 +9,14 @@ const NO_SPACES_RE = /[\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=My
 /** Join words the way the language is written: no spaces between Thai words. */
 export function joinWords(words) {
   let out = "";
+  let last = ""; // whole characters, not UTF-16 halves
   for (const raw of words) {
     const word = String(raw ?? "").trim();
     if (!word) continue;
-    const glued = out && NO_SPACES_RE.test(out.at(-1)) && NO_SPACES_RE.test(word[0]);
+    const chars = [...word];
+    const glued = NO_SPACES_RE.test(last) && NO_SPACES_RE.test(chars[0]);
     out += out && !glued ? ` ${word}` : word;
+    last = chars.at(-1);
   }
   return out;
 }
@@ -61,11 +64,25 @@ function restorePunctuation(words, text) {
   });
 }
 
-/** Re-cut fragments into dictionary words, keeping each word's own timing. */
-function segmentUnspaced(fragments, language) {
+/**
+ * Re-cut fragments into dictionary words, keeping each word's own timing.
+ * Fragments may come without their spaces ("I", "love") or as pieces of one
+ * word ("foun", "ders"), so the segment's text decides where a space goes.
+ */
+function segmentUnspaced(fragments, language, source) {
   let text = "";
   const chars = []; // time span of every UTF-16 unit in `text`
+  let at = 0;
   for (const f of fragments) {
+    const key = f.word.trim();
+    const gap = source.slice(at).match(/^\s*/u)[0].length;
+    if (source.startsWith(key, at + gap)) {
+      if (gap && text && !/\s$/u.test(text) && !/^\s/u.test(f.word)) {
+        text += " ";
+        chars.push([f.start, f.start]);
+      }
+      at += gap + key.length;
+    }
     const len = f.word.length || 1;
     for (let i = 0; i < f.word.length; i++) {
       const step = (f.end - f.start) / len;
@@ -105,7 +122,7 @@ export function segmentsToWords(segments, { language = null, offset = 0, maxEnd 
       .filter((w) => w.word.trim() && Number.isFinite(w.start) && Number.isFinite(w.end));
     if (words.length === 0) words = spread(text, Number(seg.start) || 0, Number(seg.end) || 0);
 
-    if (NO_SPACES_RE.test(text)) words = segmentUnspaced(words, language);
+    if (NO_SPACES_RE.test(text)) words = segmentUnspaced(words, language, text);
     else words = restorePunctuation(words, text);
 
     for (const w of words) {
