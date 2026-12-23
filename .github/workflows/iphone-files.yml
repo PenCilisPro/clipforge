@@ -1,81 +1,20 @@
-name: iPhone file
-
-# Builds the iPhone app (ios/) for a real iPhone and packs it into
-# ClipForge.ipa. The file isn't signed: a tool such as Sideloadly signs it with
-# your own Apple ID when it installs it (ios/README.md, "Install from a Windows
-# PC").
-#
-# Run it from Actions > iPhone file > Run workflow. The file is at the bottom of
-# the finished run, under Artifacts, for 30 days.
+# Throwaway: puts run artifacts on this branch so they can be read with git. Not for main.
+name: iPhone file fetch
 on:
-  workflow_dispatch:
   push:
-    branches: [iphone-files]
-    paths: ["ios/**", ".github/workflows/iphone-files.yml"]
-
+    branches: [iphone-files-fetch]
+    paths: [fetch.txt]
 permissions:
-  contents: read
-
-concurrency:
-  group: iphone-files-${{ github.ref }}
-  cancel-in-progress: true
-
+  contents: write
+  actions: read
 jobs:
-  build:
-    # An Intel Mac, because GitHub's Apple silicon ones can be booked out for
-    # hours. The app comes out the same.
-    runs-on: macos-26-intel
-    timeout-minutes: 60
+  fetch:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Pick the newest Xcode (the app uses the iOS 26 SDK)
+      - env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || true)
-          if [ -n "$X" ]; then sudo xcode-select -s "$X"; fi
-          xcodebuild -version
-
-      - name: Build the app for a real iPhone
-        run: |
-          # A free Apple ID can't sign Sign in with Apple, so this copy leaves
-          # the button out (SignInView.swift).
-          printf '\nSWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) SIDELOAD\n' >> ios/Config.xcconfig
-          xcodebuild -project ios/ClipForge.xcodeproj -scheme ClipForge \
-            -configuration Release -destination 'generic/platform=iOS' \
-            -derivedDataPath build -skipPackagePluginValidation -skipMacroValidation \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build > build.log 2>&1 || {
-              grep -E "error:" build.log | sort -u | head -n 80
-              tail -n 40 build.log
-              exit 1
-            }
-          tail -n 3 build.log
-
-      - name: Check it and pack ClipForge.ipa
-        run: |
-          APP=build/Build/Products/Release-iphoneos/ClipForge.app
-          read_key() { plutil -extract "$1" raw -o - "$APP/Info.plist"; }
-          echo "$(read_key CFBundleIdentifier) $(read_key CFBundleShortVersionString) ($(read_key CFBundleVersion)), iOS $(read_key MinimumOSVersion)+"
-          echo "Server: $(read_key ClipForgeAPIURL)"
-          [ "$(lipo -archs "$APP/ClipForge")" = arm64 ] || { echo "::error::The app isn't arm64 only"; exit 1; }
-          xcrun vtool -show-build "$APP/ClipForge" | grep -q 'platform IOS$' || { echo "::error::The app isn't built for a real iPhone"; exit 1; }
-          test -f "$APP/AppIcon60x60@2x.png" || { echo "::error::The app has no icon"; exit 1; }
-          case "$(read_key ClipForgeAPIURL)" in https://?*) ;; *) echo "::error::No server address in the app"; exit 1;; esac
-          mkdir -p out pack/Payload
-          ditto "$APP" pack/Payload/ClipForge.app
-          (cd pack && zip -qry ../out/ClipForge.ipa Payload)
-          # Unpack it again and sign a copy with no identity, inside out, as a
-          # sideloading tool does: this fails if the file can't be signed.
-          unzip -q out/ClipForge.ipa -d try
-          for part in try/Payload/ClipForge.app/Frameworks/* try/Payload/ClipForge.app; do
-            [ -e "$part" ] || continue
-            codesign --force --sign - "$part"
-            codesign --verify --strict --verbose "$part"
-          done
-          ls -l out
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ClipForge
-          path: out/ClipForge.ipa
-          if-no-files-found: error
-          retention-days: 30
+          mkdir -p got
+          while read run name; do gh run download "$run" -R "$GITHUB_REPOSITORY" -n "$name" -D "got/$run-$name"; done < fetch.txt
+          git config user.name github-actions; git config user.email github-actions@github.com
+          git add got; git commit -qm "got"; git push
