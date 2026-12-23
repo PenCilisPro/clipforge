@@ -67,8 +67,15 @@ jobs:
           [ -d r.xcresult ] || tail -40 test.log
           xcrun xcresulttool export attachments --path r.xcresult --output-path shots
           cat mock.log | sort | uniq -c
+          # The same, without the test runner.
+          mkdir -p plain
+          for n in 1 2 3; do
+            xcrun simctl terminate $D app.clipforge.ios.SIDELOAD01; sleep 1
+            SIMCTL_CHILD_CF_EMU=1 SIMCTL_CHILD_CF_API=http://127.0.0.1:4000/ok xcrun simctl launch $D app.clipforge.ios.SIDELOAD01
+            sleep 9; xcrun simctl io $D screenshot plain/plain-$n.png
+          done
           mkdir -p crash; cp ~/Library/Logs/DiagnosticReports/ClipForge* crash/ 2>/dev/null; ls crash shots | head -60
           exit $rc
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: try, path: "shots\ncrash\ntest.log\nbuild.log", retention-days: 3 }
+        with: { name: try, path: "shots\nplain\ncrash\ntest.log\nbuild.log", retention-days: 3 }

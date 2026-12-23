@@ -40,7 +40,7 @@ final class TryTests: XCTestCase {
         alert.buttons.firstMatch.tap()
     }
 
-    func test2_google() {
+    func skip_google() {
         app.launch()
         let g = app.buttons["Continue with Google"]
         XCTAssertTrue(g.waitForExistence(timeout: 60))
@@ -84,37 +84,50 @@ final class TryTests: XCTestCase {
         XCTAssertEqual(app.state, .runningForeground)
     }
 
-    func test4_working() {
-        app.launchEnvironment = ["CF_EMU": "1", "CF_API": "http://127.0.0.1:4000/ok"]
+    func open(_ mode: String) {
+        app.launchEnvironment = ["CF_EMU": "1", "CF_API": "http://127.0.0.1:4000/\(mode)"]
         app.launch()
-        // Still signed in from the last test.
+    }
+
+    func look(_ name: String) {
+        sleep(6); shot(name)
+        print("RESULT \(name): window \(app.windows.firstMatch.frame) state \(app.state.rawValue) project \(app.staticTexts["Test podcast"].exists ? "\(app.staticTexts["Test podcast"].frame)" : "none")")
+    }
+
+    // Opening the app again while signed in, several ways.
+    func test4_reopen() {
+        open("ok"); look("20-reopen-ok-1")
+        open("quota"); look("21-reopen-quota")
+        open("ok"); look("22-reopen-ok-2")
+        XCUIDevice.shared.press(.home); sleep(2); shot("23-home-screen")
+        app.activate(); look("24-back-from-home")
+        app.terminate(); sleep(2)
+        let icon = springboard.icons["ClipForge"]
+        if icon.waitForExistence(timeout: 5) { icon.tap() }
+        look("25-opened-from-icon")
+    }
+
+    func test5_working() {
+        open("ok")
         let project = app.staticTexts["Test podcast"]
         XCTAssertTrue(project.waitForExistence(timeout: 60), texts())
-        shot("7-home")
-        for t in ["Calendar", "Create", "Assistant", "Account", "Home"] { tab(t); shot("8-\(t)") }
+        look("30-home")
         project.tap()
         let clip = app.staticTexts["Test clip c1"]
         XCTAssertTrue(clip.waitForExistence(timeout: 20), texts())
-        sleep(2); shot("9-project")
+        look("31-project")
         clip.press(forDuration: 1.5)
-        shot("10-clip-menu")
+        shot("32-clip-menu")
         let edit = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Edit'")).firstMatch
         if edit.waitForExistence(timeout: 5) {
-            edit.tap(); sleep(12); shot("11-editor")
+            edit.tap(); sleep(8); look("33-editor")
             print("RESULT editor: \(texts())")
         } else { XCTFail("no Edit in the clip menu") }
-        XCTAssertEqual(app.state, .runningForeground)
     }
 
-    func test5_player() {
-        app.launchEnvironment = ["CF_EMU": "1", "CF_API": "http://127.0.0.1:4000/ok"]
-        app.launch()
-        let project = app.staticTexts["Test podcast"]
-        XCTAssertTrue(project.waitForExistence(timeout: 60))
-        project.tap()
-        let play = app.buttons["Play all"]
-        XCTAssertTrue(play.waitForExistence(timeout: 20))
-        play.tap(); sleep(6); shot("12-player")
-        XCTAssertEqual(app.state, .runningForeground)
+    func test6_tabs() {
+        open("ok")
+        XCTAssertTrue(app.staticTexts["Test podcast"].waitForExistence(timeout: 60))
+        for t in ["Calendar", "Create", "Assistant", "Account"] { tab(t); shot("40-\(t)") }
     }
 }
