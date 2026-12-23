@@ -3,10 +3,10 @@
 A native SwiftUI app (iOS 17+, iPhone) that uses the same Express API and
 Firebase project as the website. About 4,200 lines of Swift.
 
-> **Status: written but never compiled.** It was written in a Linux
-> environment with no Swift compiler. Expect a round of compile fixes on
-> first build. The bracket structure has been checked, and every request
-> body matches the backend's validation in `backend/src/routes/*.js`.
+> **Status (Dec 23, 2026):** builds with Xcode 26.6 and opens in the
+> Simulator: sign-in, Home, Calendar, Create, Account, a project, the player
+> and the clip editor, against a stand-in server. Not yet tried on a real
+> iPhone.
 
 ## What's in it
 
