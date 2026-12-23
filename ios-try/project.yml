@@ -1,0 +1,16 @@
+name: Try
+options: { deploymentTarget: { iOS: "17.0" } }
+targets:
+  TryUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Tests]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: app.clipforge.tryuitests
+        SWIFT_VERSION: "5.0"
+schemes:
+  Try:
+    build: { targets: { TryUITests: [test] } }
+    test: { targets: [TryUITests] }

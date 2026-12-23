@@ -1,81 +1,74 @@
-name: iPhone file
-
-# Builds the iPhone app (ios/) for a real iPhone and packs it into
-# ClipForge.ipa. The file isn't signed: a tool such as Sideloadly signs it with
-# your own Apple ID when it installs it (ios/README.md, "Install from a Windows
-# PC").
-#
-# Run it from Actions > iPhone file > Run workflow. The file is at the bottom of
-# the finished run, under Artifacts, for 30 days.
+# Throwaway: opens the sideload build in the Simulator. Not for main.
+name: iPhone file try
 on:
-  workflow_dispatch:
   push:
-    branches: [iphone-files]
-    paths: ["ios/**", ".github/workflows/iphone-files.yml"]
-
+    branches: [iphone-files-try]
 permissions:
   contents: read
-
 concurrency:
-  group: iphone-files-${{ github.ref }}
+  group: try
   cancel-in-progress: true
-
 jobs:
-  build:
-    # An Intel Mac, because GitHub's Apple silicon ones can be booked out for
-    # hours. The app comes out the same.
+  try:
     runs-on: macos-26-intel
-    timeout-minutes: 60
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v4
-
-      - name: Pick the newest Xcode (the app uses the iOS 26 SDK)
+      - run: |
+          X=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1); sudo xcode-select -s "$X"; xcodebuild -version
+          xcrun simctl list devices available | grep -E "iOS|iPhone" | head -40
+      - name: The live server answers
         run: |
-          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || true)
-          if [ -n "$X" ]; then sudo xcode-select -s "$X"; fi
-          xcodebuild -version
-
-      - name: Build the app for a real iPhone
+          U=$(sed -n 's/^CLIPFORGE_API_URL = //p' ios/Config.xcconfig | sed 's/\$()//')
+          for p in /health /api/branding /api/me; do curl -sS -m 30 -o r.txt -w "$p %{http_code}\n" "$U$p" || true; head -c 300 r.txt; echo; done
+      - name: Patch and build for the Simulator
         run: |
-          # A free Apple ID can't sign Sign in with Apple, so this copy leaves
-          # the button out (SignInView.swift).
           printf '\nSWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) SIDELOAD\n' >> ios/Config.xcconfig
-          xcodebuild -project ios/ClipForge.xcodeproj -scheme ClipForge \
-            -configuration Release -destination 'generic/platform=iOS' \
-            -derivedDataPath build -skipPackagePluginValidation -skipMacroValidation \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build > build.log 2>&1 || {
-              grep -E "error:" build.log | sort -u | head -n 80
-              tail -n 40 build.log
-              exit 1
-            }
-          tail -n 3 build.log
-
-      - name: Check it and pack ClipForge.ipa
+          sed -i '' 's/PRODUCT_BUNDLE_IDENTIFIER = app.clipforge.ios;/PRODUCT_BUNDLE_IDENTIFIER = app.clipforge.ios.SIDELOAD01;/' ios/ClipForge.xcodeproj/project.pbxproj
+          python3 - <<'PY'
+          p='ios/ClipForge/App/ClipForgeApp.swift'; s=open(p).read()
+          a='FirebaseApp.configure(options: AppSetup.firebaseOptions())\n'
+          assert a in s
+          s=s.replace(a,a+'            if ProcessInfo.processInfo.environment["CF_EMU"] == "1" { Auth.auth().useEmulator(withHost: "127.0.0.1", port: 9099) }\n').replace('import FirebaseCore\n','import FirebaseAuth\nimport FirebaseCore\n',1)
+          open(p,'w').write(s)
+          p='ios/ClipForge/Core/API.swift'; s=open(p).read()
+          a='{ string("ClipForgeAPIURL") }'
+          assert a in s
+          s=s.replace(a,'{ ProcessInfo.processInfo.environment["CF_API"] ?? string("ClipForgeAPIURL") }')
+          open(p,'w').write(s)
+          PY
+          plutil -insert NSAppTransportSecurity -json '{"NSAllowsArbitraryLoads":true}' ios/ClipForge/Info.plist
+          D=$(xcrun simctl list devices available | grep -E "^ +iPhone 1[67]" | tail -1 | grep -oE "[0-9A-F-]{36}")
+          echo "D=$D" >> $GITHUB_ENV
+          (xcrun simctl boot $D; xcrun simctl bootstatus $D -b > /dev/null) &
+          xcodebuild -project ios/ClipForge.xcodeproj -scheme ClipForge -configuration Debug \
+            -destination "id=$D" -derivedDataPath build -skipPackagePluginValidation -skipMacroValidation \
+            build > build.log 2>&1 || { grep -E "error:" build.log | sort -u | head -80; tail -30 build.log; exit 1; }
+          grep -E "ios/ClipForge/.*warning:" build.log | sort -u | head -30 || true
+          wait
+          xcrun simctl install $D build/Build/Products/Debug-iphonesimulator/ClipForge.app
+      - name: Stand-ins (sign-in emulator and a pretend server)
         run: |
-          APP=build/Build/Products/Release-iphoneos/ClipForge.app
-          read_key() { plutil -extract "$1" raw -o - "$APP/Info.plist"; }
-          echo "$(read_key CFBundleIdentifier) $(read_key CFBundleShortVersionString) ($(read_key CFBundleVersion)), iOS $(read_key MinimumOSVersion)+"
-          echo "Server: $(read_key ClipForgeAPIURL)"
-          [ "$(lipo -archs "$APP/ClipForge")" = arm64 ] || { echo "::error::The app isn't arm64 only"; exit 1; }
-          xcrun vtool -show-build "$APP/ClipForge" | grep -q 'platform IOS$' || { echo "::error::The app isn't built for a real iPhone"; exit 1; }
-          test -f "$APP/AppIcon60x60@2x.png" || { echo "::error::The app has no icon"; exit 1; }
-          case "$(read_key ClipForgeAPIURL)" in https://?*) ;; *) echo "::error::No server address in the app"; exit 1;; esac
-          mkdir -p out pack/Payload
-          ditto "$APP" pack/Payload/ClipForge.app
-          (cd pack && zip -qry ../out/ClipForge.ipa Payload)
-          # Unpack it again and sign a copy with no identity, inside out, as a
-          # sideloading tool does: this fails if the file can't be signed.
-          unzip -q out/ClipForge.ipa -d try
-          for part in try/Payload/ClipForge.app/Frameworks/* try/Payload/ClipForge.app; do
-            [ -e "$part" ] || continue
-            codesign --force --sign - "$part"
-            codesign --verify --strict --verbose "$part"
-          done
-          ls -l out
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ClipForge
-          path: out/ClipForge.ipa
-          if-no-files-found: error
-          retention-days: 30
+          node ios-try/mock.mjs > mock.log 2>&1 &
+          mkdir emu && cd emu && echo '{"emulators":{"auth":{"host":"127.0.0.1","port":9099},"ui":{"enabled":false},"singleProjectMode":false}}' > firebase.json
+          (npx -y firebase-tools@14 emulators:start --only auth --project clipforge-ai-8326b > emu.log 2>&1 &)
+          for i in $(seq 60); do curl -s -m 3 http://127.0.0.1:9099/ && break; sleep 3; done; echo; tail -5 emu.log
+          curl -sS -X POST -H 'content-type: application/json' "http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=x" -d '{"email":"t@example.com","password":"password1","returnSecureToken":true}' | head -c 200
+      - name: Drive the app
+        run: |
+          brew install xcodegen > /dev/null 2>&1
+          (cd ios-try && xcodegen generate)
+          xcrun simctl spawn $D defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true || true
+          set +e
+          xcodebuild test -project ios-try/Try.xcodeproj -scheme Try -destination "id=$D" \
+            -resultBundlePath r.xcresult CODE_SIGNING_ALLOWED=NO > test.log 2>&1
+          rc=$?
+          grep -E "RESULT|error:|Test Case.*(passed|failed)|Executed" test.log | sort -u | cut -c1-900
+          [ -d r.xcresult ] || tail -40 test.log
+          xcrun xcresulttool export attachments --path r.xcresult --output-path shots
+          cat mock.log | sort | uniq -c
+          mkdir -p crash; cp ~/Library/Logs/DiagnosticReports/ClipForge* crash/ 2>/dev/null; ls crash shots | head -60
+          exit $rc
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: try, path: "shots\ncrash\ntest.log\nbuild.log", retention-days: 3 }
