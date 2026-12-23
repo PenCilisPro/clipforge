@@ -2,15 +2,15 @@
 name: iPhone file try
 on:
   push:
-    branches: [iphone-files-try]
+    branches: [iphone-files-try-arm]
 permissions:
   contents: read
 concurrency:
-  group: try
+  group: try-arm
   cancel-in-progress: true
 jobs:
   try:
-    runs-on: macos-26-intel
+    runs-on: macos-26
     timeout-minutes: 80
     steps:
       - uses: actions/checkout@v4
@@ -40,12 +40,12 @@ jobs:
           plutil -insert NSAppTransportSecurity -json '{"NSAllowsArbitraryLoads":true}' ios/ClipForge/Info.plist
           D=$(xcrun simctl list devices available | grep -E "^ +iPhone 1[67]" | tail -1 | grep -oE "[0-9A-F-]{36}")
           echo "D=$D" >> $GITHUB_ENV
-          (xcrun simctl boot $D; xcrun simctl bootstatus $D -b > /dev/null) &
+          xcrun simctl boot $D
           xcodebuild -project ios/ClipForge.xcodeproj -scheme ClipForge -configuration Debug \
             -destination "id=$D" -derivedDataPath build -skipPackagePluginValidation -skipMacroValidation \
             build > build.log 2>&1 || { grep -E "error:" build.log | sort -u | head -80; tail -30 build.log; exit 1; }
           grep -E "ios/ClipForge/.*warning:" build.log | sort -u | head -30 || true
-          wait
+          date; for i in $(seq 40); do xcrun simctl spawn $D launchctl print system 2>/dev/null | grep -q SpringBoard && break; sleep 5; done; date
           xcrun simctl install $D build/Build/Products/Debug-iphonesimulator/ClipForge.app
       - name: Stand-ins (sign-in emulator and a pretend server)
         run: |
