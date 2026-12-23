@@ -3,10 +3,10 @@
 A native SwiftUI app (iOS 17+, iPhone) that uses the same Express API and
 Firebase project as the website. About 4,200 lines of Swift.
 
-> **Status: written but never compiled.** It was written in a Linux
-> environment with no Swift compiler. Expect a round of compile fixes on
-> first build. The bracket structure has been checked, and every request
-> body matches the backend's validation in `backend/src/routes/*.js`.
+> **Status (Dec 23, 2026):** builds with Xcode 26.6 and opens in the
+> Simulator: sign-in, Home, Calendar, Create, Account, a project, the player
+> and the clip editor, against a stand-in server. Not yet tried on a real
+> iPhone.
 
 ## What's in it
 
@@ -41,6 +41,41 @@ asset URL in Config.xcconfig).
 fonts with the system font and uses simple shadows for outlines. The server
 renders the real fonts and effects, so the final clip is the source of
 truth.
+
+## Install from a Windows PC (no Mac, free Apple ID)
+
+GitHub's Macs build the app into a file, `ClipForge.ipa`, and
+[Sideloadly](https://sideloadly.io) signs it with your Apple ID and puts it on
+your iPhone. Sideloadly isn't made by Apple and asks for your Apple ID
+password, so a spare Apple ID is the safer choice. The iPhone needs iOS 17 or
+newer.
+
+**Get the file:** on GitHub, open Actions → **iPhone file** → **Run
+workflow**. When the run is done, open it and download **ClipForge** under
+Artifacts. You need to be signed in to GitHub. Unzip the download to get
+`ClipForge.ipa`. Artifacts are kept for 30 days.
+
+**Install it:**
+
+1. Install iTunes and iCloud from Apple's website. If you have the Microsoft
+   Store versions, remove those first. Then install Sideloadly.
+2. Plug in the iPhone, unlock it and tap **Trust**.
+3. Open Sideloadly, drag in `ClipForge.ipa`, enter the Apple ID and press
+   **Start**.
+4. On the iPhone, open Settings → General → VPN & Device Management and trust
+   your Apple ID. Then turn on Settings → Privacy & Security → Developer Mode;
+   the iPhone restarts.
+
+**After that:** a free Apple ID's install stops opening after 7 days. Leave
+Sideloadly's automatic refresh on and it renews the app when the PC is on and
+the iPhone is on the same Wi-Fi or plugged in. For a newer version, install the
+new `.ipa` over the old one with the same Apple ID.
+
+**Different from an App Store build:** there is no Sign in with Apple button,
+because a free Apple ID can't sign that feature (the workflow sets `SIDELOAD`,
+see `SignInView.swift`). Google and email sign-in are there. Sideloadly changes
+the app's bundle ID, which the Firebase key, the Google sign-in and the
+`clipforge://` return from Connections don't depend on.
 
 ## Build it (Mac with Xcode 16 or newer)
 
