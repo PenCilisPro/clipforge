@@ -51,6 +51,9 @@ struct SignInView: View {
 
     private var actions: some View {
         VStack(spacing: 12) {
+            // The sideloaded build (.github/workflows/iphone-files.yml) sets
+            // SIDELOAD: a free Apple ID can't sign Sign in with Apple.
+            #if !SIDELOAD
             SignInWithAppleButton(.continue) { request in
                 session.prepareAppleRequest(request)
             } onCompletion: { result in
@@ -59,6 +62,7 @@ struct SignInView: View {
             .signInWithAppleButtonStyle(.white)
             .frame(height: 50)
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            #endif
 
             Button {
                 run { try await session.signInWithGoogle() }
