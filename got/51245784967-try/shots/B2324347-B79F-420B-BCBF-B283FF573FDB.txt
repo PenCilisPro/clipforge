@@ -1,0 +1,4 @@
+Query chain:
+ →Find: Application 'app.clipforge.ios.SIDELOAD01'
+  ↪︎Find: Descendants matching type Button
+    ↪︎Find: Elements matching predicate '"Not Now" IN identifiers'

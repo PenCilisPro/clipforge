@@ -1,0 +1,55 @@
+Application, 0x106613ac0, pid: 35551, label: 'ClipForge' <App element pid: 35551>
+  Window (Main), 0x106613c00, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 35551, elementOrHash.elementID: 4385459200.4>
+    Other, 0x106613d40, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 35551, elementOrHash.elementID: 4443111424.5>
+      Other, 0x106613e80, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 35551, elementOrHash.elementID: 4442061824.6>
+        Other, 0x117244000, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 35551, elementOrHash.elementID: 4385458176.7>
+          Other, 0x117244140, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 35551, elementOrHash.elementID: 4387093376.8>
+            Other, 0x117244280, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 35551, elementOrHash.elementID: 4387176896.170>
+              NavigationBar, 0x1172443c0, {{0.0, 62.0}, {402.0, 106.0}}, identifier: 'ClipForge' <AX element pid: 35551, elementOrHash.elementID: 4701807616.176>
+                StaticText, 0x117244500, {{16.0, 119.7}, {153.0, 40.7}}, label: 'ClipForge' <AX element pid: 35551, elementOrHash.elementID: 4712228480.202>
+              Other, 0x117244640, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 35551, elementOrHash.elementID: 4387177344.177>
+                Other, 0x117244780, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 35551, elementOrHash.elementID: 4441872064.187>
+                  Other, 0x1172448c0, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 35551, elementOrHash.elementID: 4712227584.190>
+                    Other, 0x117244a00, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 35551, elementOrHash.elementID: 4441781824.192>
+                      ScrollView, 0x117244b40, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 35551, elementOrHash.elementID: 4699874304.194>
+                        Other, 0x117244c80, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 35551, elementOrHash.elementID: 4387176448.211>
+                          Other, 0x117244dc0, {{0.0, 0.0}, {402.0, 170.8}} <AX element pid: 35551, elementOrHash.elementID: 4441774656.213>
+                          Other, 0x117244f00, {{0.0, 733.2}, {402.0, 140.8}} <AX element pid: 35551, elementOrHash.elementID: 4441793728.214>
+                        Other, 0x117245040, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 35551, elementOrHash.elementID: 4387184960.212>
+                        Other, 0x117245180, {{0.0, 168.0}, {402.0, 16.0}} <AX element pid: 35551, elementOrHash.elementID: 4698477056.198>
+                          Other, 0x1172452c0, {{0.0, 0.0}, {0.0, 0.0}} <AX element pid: 35551, elementOrHash.elementID: 4441778240.203>
+                        Other, 0x117245400, {{369.0, 116.0}, {30.0, 672.0}}, label: 'Vertical scroll bar, 1 page', value: 0% <AX element pid: 35551, elementOrHash.elementID: 4699740160.199>
+                          Other, 0x117245540, {{396.0, 723.0}, {3.0, 62.0}} <AX element pid: 35551, elementOrHash.elementID: 4441879680.215>
+                        Other, 0x117245680, {{369.0, 116.0}, {30.0, 672.0}}, label: 'Vertical scroll bar, 1 page', value: 0% <AX element pid: 35551, elementOrHash.elementID: 4699740160.199>
+                          Other, 0x1172457c0, {{396.0, 723.0}, {3.0, 62.0}} <AX element pid: 35551, elementOrHash.elementID: 4441879680.215>
+                      Image, 0x117245900, {{174.0, 393.7}, {54.3, 48.7}}, identifier: 'wifi.exclamationmark', label: 'Wi-Fi Error' <AX element pid: 35551, elementOrHash.elementID: 4441884864.216>
+                      StaticText, 0x117245a40, {{62.7, 393.7}, {276.7, 93.2}}, label: 'Couldn't load your projects' <AX element pid: 35551, elementOrHash.elementID: 4441885312.217>
+                      StaticText, 0x117245b80, {{46.2, 489.8}, {309.7, 38.0}}, label: 'ClipForge is over its database limit right now. Please try again in a few minutes.' <AX element pid: 35551, elementOrHash.elementID: 4441887104.218>
+                      Button, 0x117245cc0, {{169.7, 547.7}, {62.7, 18.0}}, label: 'Try again' <AX element pid: 35551, elementOrHash.elementID: 4441887552.219>
+              Other, 0x117245e00, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 35551, elementOrHash.elementID: 4698483200.178>
+                Other, 0x117245f40, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 35551, elementOrHash.elementID: 4711956992.189>
+                  Other, 0x117246080, {{0.0, 788.0}, {402.0, 86.0}} <AX element pid: 35551, elementOrHash.elementID: 4441769280.191>
+                    Other, 0x1172461c0, {{28.0, 798.0}, {346.0, 48.0}} <AX element pid: 35551, elementOrHash.elementID: 4441769728.193>
+                      Other, 0x117246300, {{28.0, 798.0}, {346.0, 48.0}} <AX element pid: 35551, elementOrHash.elementID: 4441770176.196>
+                        Other, 0x117246440, {{28.0, 798.0}, {0.0, 0.0}} <AX element pid: 35551, elementOrHash.elementID: 4441770624.201>
+                          Other, 0x117246580, {{28.0, 798.0}, {346.0, 48.0}} <AX element pid: 35551, elementOrHash.elementID: 4441768384.206>
+                            Other, 0x1172466c0, {{28.0, 798.0}, {346.0, 48.0}} <AX element pid: 35551, elementOrHash.elementID: 4441771072.207>
+                              Other, 0x117246800, {{33.0, 803.0}, {336.0, 38.0}} <AX element pid: 35551, elementOrHash.elementID: 4699227392.208>
+                                SearchField, 0x117246940, {{33.0, 803.0}, {336.0, 38.0}}, label: 'Search projects', placeholderValue: 'Search projects' <AX element pid: 35551, elementOrHash.elementID: 4699882752.209>
+                                  Image, 0x117246a80, {{46.0, 812.3}, {20.3, 18.7}}, identifier: 'magnifyingglass', label: 'Search' <AX element pid: 35551, elementOrHash.elementID: 4727638016.210>
+            Button, 0x117246bc0, {{24.0, 776.0}, {68.7, 56.0}}, label: 'Home', Selected <AX element pid: 35551, elementOrHash.elementID: 4441787008.171>
+              Image, 0x117246d00, {{46.0, 785.7}, {24.3, 21.3}}, identifier: 'house.fill', label: 'Home' <AX element pid: 35551, elementOrHash.elementID: 4441785664.179>
+              StaticText, 0x117246e40, {{43.6, 811.8}, {29.3, 12.0}}, label: 'Home' <AX element pid: 35551, elementOrHash.elementID: 4441786112.180>
+            Button, 0x117246f80, {{92.7, 776.0}, {68.3, 56.0}}, label: 'Calendar' <AX element pid: 35551, elementOrHash.elementID: 4441788800.172>
+              Image, 0x1172470c0, {{117.0, 787.7}, {19.7, 18.0}}, identifier: 'calendar', label: 'Calendar' <AX element pid: 35551, elementOrHash.elementID: 4441787456.181>
+              StaticText, 0x117247200, {{104.1, 809.8}, {45.3, 12.0}}, label: 'Calendar' <AX element pid: 35551, elementOrHash.elementID: 4441787904.182>
+            Button, 0x117247340, {{189.3, 778.3}, {23.7, 23.7}}, identifier: 'plus', label: 'Create' <AX element pid: 35551, elementOrHash.elementID: 4441789248.173>
+            Button, 0x117247480, {{241.0, 776.0}, {68.7, 56.0}}, label: 'Assistant' <AX element pid: 35551, elementOrHash.elementID: 4441791040.174>
+              Image, 0x1172475c0, {{266.0, 785.3}, {18.3, 22.3}}, identifier: 'sparkles', label: 'Sparkle' <AX element pid: 35551, elementOrHash.elementID: 4441789696.183>
+              StaticText, 0x117247700, {{251.8, 812.0}, {47.0, 12.0}}, label: 'Assistant' <AX element pid: 35551, elementOrHash.elementID: 4441790144.184>
+            Button, 0x117247840, {{309.7, 776.0}, {68.3, 56.0}}, label: 'Account' <AX element pid: 35551, elementOrHash.elementID: 4441792384.175>
+              Image, 0x117247980, {{333.7, 786.7}, {20.0, 20.0}}, identifier: 'person.crop.circle', label: 'Account' <AX element pid: 35551, elementOrHash.elementID: 4441791488.185>
+              StaticText, 0x117247ac0, {{322.9, 810.8}, {41.7, 12.0}}, label: 'Account' <AX element pid: 35551, elementOrHash.elementID: 4441791936.186>
+  Window, 0x117247c00, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 35551, elementOrHash.elementID: 4384647168.24>
+    Other, 0x117247d40, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 35551, elementOrHash.elementID: 4387148160.26>
+      Other, 0x117247e80, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 35551, elementOrHash.elementID: 4387150848.28>
