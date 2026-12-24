@@ -41,6 +41,9 @@ export function joinWords(words: Iterable<string | null | undefined>): string {
 
 let segmenter: Intl.Segmenter | null = null;
 
+/** A lone consonant is the tail of a name or misheard word the splitter cut ("เปลื|อ", "เลอ|ร์"); ณ and ธ are words. */
+const STRAY_RE = /^(?![ณธ])[ก-ฮ]์?$/u;
+
 /** Cut text into the words a viewer would count, punctuation kept on its word. */
 export function splitWords(text: string | null | undefined): string[] {
   segmenter ??= new Intl.Segmenter("th", { granularity: "word" });
@@ -56,7 +59,7 @@ export function splitWords(text: string | null | undefined): string[] {
     let first = true;
     for (const { segment, isWordLike } of Array.from(segmenter.segment(token))) {
       // ๆ repeats the word before it, so it never stands alone.
-      const attach = !first && (!isWordLike || segment === "ๆ" || !gluedTo(out[out.length - 1], segment));
+      const attach = !first && (!isWordLike || segment === "ๆ" || STRAY_RE.test(segment) || !gluedTo(out[out.length - 1], segment));
       if (attach) out[out.length - 1] += segment;
       else out.push(segment);
       first = false;

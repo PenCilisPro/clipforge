@@ -102,3 +102,8 @@ test("Thai never lands in a font without Thai letters", () => {
   assert.equal(fontForText("mitr", "สวัสดี"), "mitr");
   assert.equal(fontForText("anton", "Hello"), "anton");
 });
+
+test("a stray letter stays on the word it was cut from", () => {
+  assert.deepEqual(splitWords("เรียกว่าเปลือ"), ["เรียก", "ว่า", "เปลือ"]);
+  assert.ok(splitWords("ณ วันนี้").length > 1);
+});

@@ -44,6 +44,9 @@ function segmenter(language) {
   return segmenters.get(language);
 }
 
+/** A lone consonant is the tail of a name or misheard word the splitter cut ("เปลื|อ", "เลอ|ร์"); ณ and ธ are words. */
+const STRAY_RE = /^(?![ณธ])[ก-ฮ]์?$/u;
+
 /** Cut text into the words a viewer would count, punctuation kept on its word. */
 export function splitWords(text, language = "th") {
   const out = [];
@@ -58,7 +61,7 @@ export function splitWords(text, language = "th") {
     let first = true;
     for (const { segment, isWordLike } of segmenter(language).segment(token)) {
       // ๆ repeats the word before it, so it never stands alone.
-      const attach = !first && (!isWordLike || segment === "ๆ" || !gluedTo(out.at(-1), segment));
+      const attach = !first && (!isWordLike || segment === "ๆ" || STRAY_RE.test(segment) || !gluedTo(out.at(-1), segment));
       if (attach) out[out.length - 1] += segment;
       else out.push(segment);
       first = false;
