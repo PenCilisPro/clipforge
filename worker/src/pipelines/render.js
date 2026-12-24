@@ -1,6 +1,6 @@
 import { supabaseAdmin } from "../lib/supabase.js";
 import { r2Key, upload as r2Upload, presignGet, remove as r2Remove } from "../lib/r2.js";
-import { setJobStatus, setProjectStatus, setClipStatus, reconcileProjectDone } from "../lib/jobs.js";
+import { setJobStatus, setProjectStatus, setClipStatus, reconcileProjectDone, isFinalAttempt } from "../lib/jobs.js";
 import {
   buildCaptionsForClip,
   cuesToSrt,
@@ -410,6 +410,13 @@ export async function processRender(job) {
     await setJobStatus(jobRowId, "completed", null);
     return { clipId, renderId, awaitingWebhook: true };
   } catch (error) {
+    if (!isFinalAttempt(job, error)) {
+      // Another try is coming: failing the clip now could fail the project
+      // and return its credits for clips that then arrive.
+      await setClipStatus(clipId, { status: "queued" });
+      await setJobStatus(jobRowId, "queued");
+      throw error;
+    }
     await setClipStatus(clipId, { status: "failed", error_message: error.message });
     await setJobStatus(jobRowId, "failed", error.message);
     await reconcileProjectDone(projectId);

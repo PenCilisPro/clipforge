@@ -3,7 +3,7 @@ import IORedis from "ioredis";
 
 import { env } from "./env.js";
 import { supabaseAdmin } from "./supabase.js";
-import { insertJobRow, setJobStatus, setProjectStatus, reconcileProjectDone } from "./jobs.js";
+import { insertJobRow, setJobStatus, failProject, reconcileProjectDone } from "./jobs.js";
 import { getRender } from "./renderProvider.js";
 import { quotaBreakerOpen } from "./quota.js";
 
@@ -158,15 +158,14 @@ async function resumeStrandedPipelines() {
     try {
       if (Date.now() - new Date(job.created_at).getTime() > 24 * 60 * 60 * 1000) {
         // Too old to be safe — fail it loudly instead of looping forever.
+        await failProject(
+          job.project_id,
+          "Processing was interrupted by a server restart. Please create the project again."
+        );
         await setJobStatus(
           job.id,
           "failed",
           "Pipeline job was lost (server restart) and could not be resumed. Please try again."
-        );
-        await setProjectStatus(
-          job.project_id,
-          "failed",
-          "Processing was interrupted by a server restart — please create the project again."
         );
         console.log(`[recovery] failed stranded >24h pipeline job ${job.id}`);
         continue;

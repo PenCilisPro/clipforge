@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { joinWords } from "./sttWords.js";
 import { chatComplete } from "./zai.js";
 import { detectNiche, nicheProfile, patternsForPrompt, verifyPatterns } from "./viralPatterns.js";
 
@@ -327,7 +328,7 @@ export function segmentSentences(rawWords) {
       end: last.end,
       gap: Math.max(0, first.start - prevEnd),
       speaker: formatSpeaker(first.speaker),
-      text: g.map((i) => words[i].word).join(" "),
+      text: joinWords(g.map((i) => words[i].word)),
       wStart: g[0],
       wEnd: g[g.length - 1],
     };
@@ -738,7 +739,7 @@ function normalize(text) {
     .toLowerCase()
     .replace(/[’‘`]/g, "'")
     .replace(/'/g, "")
-    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/[^\p{L}\p{M}\p{N}\s]/gu, " ") // \p{M}: Thai vowels and tone marks
     .replace(/\s+/g, " ")
     .trim();
 }

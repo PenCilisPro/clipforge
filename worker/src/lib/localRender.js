@@ -376,7 +376,9 @@ export function buildAssSubtitles({
   // spaces, so both stay identical.
   const fspPx = round1(((Number(captionLetterSpacing) || 0) / 100) * fontSize);
   const fspTag = fspPx !== 0 ? `{\\fsp${fspPx}}` : "";
-  const wordGap = " ".repeat(1 + Math.max(0, Math.min(5, Math.round(Number(captionWordSpacing) || 0))));
+  // Thai is written without spaces between words, so only the extra ones show.
+  const thai = (captionCues ?? []).some((cue) => /[\u0E00-\u0E7F]/.test(String(cue?.text ?? "")));
+  const wordGap = " ".repeat((thai ? -1 : 0) + 1 + Math.max(0, Math.min(5, Math.round(Number(captionWordSpacing) || 0))));
   // Soften the drop shadow only for unboxed styles (boxed events get a hard
   // offset shadow box, which reads like the overlay's box shadow anyway).
   const blurTag = shadowOn && !boxed ? "{\\blur1.5}" : "";

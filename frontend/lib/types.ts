@@ -234,6 +234,8 @@ export interface Job {
   job_type: JobType;
   status: JobStatus;
   error_message: string | null;
+  /** Set while the job waits for the free transcription allowance to reset. */
+  waiting_until?: string | null;
   created_at: string;
   updated_at: string;
 }
