@@ -13,15 +13,15 @@ const PROCESSORS: { name: string; purpose: string }[] = [
   { name: "Cloudflare (R2, Stream)", purpose: "storing source videos and clips, video playback" },
   { name: "Vercel", purpose: "hosting the website" },
   { name: "Northflank", purpose: "hosting our API and processing workers" },
+  {
+    name: "Your browser's notification service (Google, Apple, Mozilla or Microsoft)",
+    purpose: "delivering alerts, encrypted, if you turn them on",
+  },
   { name: "RapidAPI video downloader", purpose: "fetching a video from a link you paste" },
   { name: "z.ai", purpose: "AI analysis of transcripts to suggest clips, B-roll and music" },
   { name: "Creatomate, Shotstack, Modal", purpose: "rendering clips" },
   { name: "Pexels, Pixabay", purpose: "stock B-roll footage" },
   { name: "Jamendo", purpose: "background music catalog" },
-  {
-    name: "Your browser's notification service (Google, Apple, Mozilla or Microsoft)",
-    purpose: "delivering alerts, encrypted, if you turn them on",
-  },
 ];
 
 export default function PrivacyPage() {

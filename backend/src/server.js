@@ -12,6 +12,7 @@ import meRoutes from "./routes/me.js";
 import projectRoutes from "./routes/projects.js";
 import clipRoutes from "./routes/clips.js";
 import scheduleRoutes from "./routes/schedule.js";
+import alertRoutes from "./routes/alerts.js";
 import renderWebhook from "./routes/webhooks/shotstack.js";
 import socialRoutes from "./routes/social.js";
 import adminRoutes from "./routes/admin.js";
@@ -23,7 +24,6 @@ import pricingRoutes from "./routes/pricing.js";
 import musicRoutes from "./routes/music.js";
 import brandingRoutes from "./routes/branding.js";
 import uploadRoutes from "./routes/uploads.js";
-import alertRoutes from "./routes/alerts.js";
 
 process.on("unhandledRejection", (err) => {
   console.error("[unhandledRejection]", err);
@@ -51,6 +51,7 @@ app.use(meRoutes);
 app.use(projectRoutes);
 app.use(clipRoutes);
 app.use(scheduleRoutes);
+app.use(alertRoutes);
 app.use(socialRoutes);
 app.use(adminRoutes);
 app.use(feedbackRoutes);
@@ -61,7 +62,6 @@ app.use(pricingRoutes);
 app.use(musicRoutes);
 app.use(brandingRoutes);
 app.use(uploadRoutes);
-app.use(alertRoutes);
 
 app.use(notFound);
 app.use(errorHandler);
