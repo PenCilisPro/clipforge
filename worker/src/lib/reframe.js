@@ -103,8 +103,7 @@ export async function planReframe({ input, stream, seek, duration, cut, width, h
       inputFlags,
       seek,
       duration: shaped ? Math.min(4, Number(duration)) : duration,
-      // Same graph as the render, audio included: concat times each join by
-      // its longest stream, so dropping the audio could shift a frame.
+      // Same graph as the render; its audio output has to end somewhere.
       cutFilter: cut ? cut.filter + (cut.a ? `;${cut.a}anullsink` : "") : null,
       cutTimes: cut?.times ?? [],
       srcW: src.width,

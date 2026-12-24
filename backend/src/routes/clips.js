@@ -246,7 +246,7 @@ const editSchema = z.object({
       })
     )
     .min(1)
-    .max(50)
+    .max(200) // deleting single words adds a range each time
     .optional(),
 });
 
@@ -435,7 +435,7 @@ router.post("/api/clips/:id/edit", requireAuth, renderRateLimit, async (req, res
     if (body.segments !== undefined) {
       const kept = body.segments
         .map((s) => ({ start: Math.max(start, s.start), end: Math.min(end, s.end) }))
-        .filter((s) => s.end - s.start > 0.2)
+        .filter((s) => s.end - s.start > 0.05) // a short word between two cuts stays
         .sort((a, b) => a.start - b.start);
       const keptSeconds = kept.reduce((sum, s) => sum + (s.end - s.start), 0);
       if (kept.length === 0 || keptSeconds < 3) {

@@ -23,11 +23,14 @@ function parseTimestamp(raw: string): number | null {
 }
 
 function formatTimestamp(seconds: number): string {
-  const total = Math.max(0, seconds);
+  // Whole milliseconds first: rounding them last can print ",1000", which no
+  // parser reads back.
+  const all = Math.round(Math.max(0, seconds) * 1000);
+  const total = Math.floor(all / 1000);
   const hrs = Math.floor(total / 3600);
   const mins = Math.floor((total % 3600) / 60);
-  const secs = Math.floor(total % 60);
-  const ms = Math.round((total - Math.floor(total)) * 1000);
+  const secs = total % 60;
+  const ms = all % 1000;
   const pad = (n: number, len = 2) => n.toString().padStart(len, "0");
   return `${pad(hrs)}:${pad(mins)}:${pad(secs)},${pad(ms, 3)}`;
 }

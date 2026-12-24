@@ -771,48 +771,60 @@ function fmt(n) {
   return (Math.round(n * 1000) / 1000).toString();
 }
 
+/** A join this short (seconds cut) stays in the same shot for the tracker. */
+const SAME_SHOT_GAP = 1;
+
 /**
  * Scene cuts — filter_complex that keeps only the given ranges (times are
- * RELATIVE to the input seek point) and concat-joins them into one video.
- * This is what turns the AI's edit list (scene stitches + dead-air cuts)
- * into one clip: the boring middle is simply never decoded into the output.
+ * RELATIVE to the input seek point) and joins them into one video. This is what
+ * turns an edit list (scene stitches, dead air, words deleted in the editor)
+ * into one clip.
  *
- * - Frame-grid snapping (1/30 s) keeps A/V drift at zero across cuts.
+ * - The video runs through ONE select that drops the cut frames and closes the
+ *   holes. A trim per range plus concat keeps every decoded frame waiting for
+ *   its turn: a 60 s 1080p clip needed 5 GB with 10 cuts.
+ * - Frame-grid snapping (1/30 s) keeps A/V drift at zero across cuts; apad
+ *   holds each audio piece to its video's length.
  * - A 12 ms audio fade at each seam stops clicks at the join.
  * - When the source has no audio stream the audio branch is omitted entirely
  *   (a filtergraph referencing [0:a] without one fails to configure).
- * - Video cuts are hard cuts — the jump is the point; only the audio is eased.
  */
-function buildSegmentCutFilter(segments, { fps = 30, fade = 0.012, withAudio = true } = {}) {
+export function buildSegmentCutFilter(segments, { fps = 30, fade = 0.012, withAudio = true } = {}) {
   const snap = (t) => Math.max(0, Math.round(t * fps) / fps);
-  const parts = [];
-  const pairs = [];
-  // Where the joins fall on the merged timeline (the tracker re-frames there).
+  const keep = [];
+  const holes = [];
+  const audio = [];
+  // Joins on the merged timeline where the picture may be a new scene (the
+  // tracker re-frames there). A word cut out of a sentence is not one.
   const times = [];
   let elapsed = 0;
+  let last = 0;
+  const HALF_MS = 0.0005; // frame times are rounded; keep the edge frame's side stable
   segments.forEach((seg, i) => {
     const s = snap(seg.start);
     const e = Math.max(s + 1 / fps, snap(seg.end));
     const d = e - s;
-    if (i > 0) times.push(elapsed);
+    if (i > 0 && s - last >= SAME_SHOT_GAP) times.push(elapsed);
+    if (s > last) holes.push(`gte(T,${(s - HALF_MS).toFixed(4)})*${(s - last).toFixed(5)}`);
+    keep.push(`gte(t,${(s - HALF_MS).toFixed(4)})*lt(t,${(e - HALF_MS).toFixed(4)})`);
     elapsed += d;
-    parts.push(`[0:v]trim=start=${s.toFixed(4)}:end=${e.toFixed(4)},setpts=PTS-STARTPTS[v${i}]`);
+    last = e;
     if (withAudio) {
       const f = Math.min(fade, d / 4);
-      parts.push(
+      audio.push(
         `[0:a]atrim=start=${s.toFixed(4)}:end=${e.toFixed(4)},asetpts=PTS-STARTPTS,` +
-          `afade=t=in:st=0:d=${f.toFixed(4)},afade=t=out:st=${(d - f).toFixed(4)}:d=${f.toFixed(4)}[a${i}]`
+          `afade=t=in:st=0:d=${f.toFixed(4)},afade=t=out:st=${(d - f).toFixed(4)}:d=${f.toFixed(4)},` +
+          `apad=whole_dur=${d.toFixed(5)}[a${i}]`
       );
-      pairs.push(`[v${i}][a${i}]`);
-    } else {
-      pairs.push(`[v${i}]`);
     }
   });
-  parts.push(
-    withAudio
-      ? `${pairs.join("")}concat=n=${segments.length}:v=1:a=1[vcut][acut]`
-      : `${pairs.join("")}concat=n=${segments.length}:v=1:a=0[vcut]`
-  );
+  const parts = [
+    `[0:v]select='${keep.join("+")}',setpts='PTS-(${holes.join("+") || "0"})/TB'[vcut]`,
+    ...audio,
+  ];
+  if (withAudio) {
+    parts.push(`${segments.map((_, i) => `[a${i}]`).join("")}concat=n=${segments.length}:v=0:a=1[acut]`);
+  }
   return { filter: parts.join(";"), v: "[vcut]", a: withAudio ? "[acut]" : null, times };
 }
 
@@ -1038,7 +1050,7 @@ async function renderOnce(spec, outputRel, { width, height, withMusic }) {
     captionWords = 0,
     captionMarks = [],
     // Scene cuts: edit decision list in ABSOLUTE source seconds (from Clip
-    // Intelligence). null/short = render the contiguous window (classic path).
+    // Intelligence or the editor). null/one range = render one window.
     segments = null,
     captionFontKey: wantedFont = "anton",
     captionStyle = "classic",

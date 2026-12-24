@@ -7,6 +7,7 @@ import {
   parseSrt,
   attachWordTimings,
   sanitizeSegments,
+  EXACT_CUTS,
   remapCuesToSegments,
   remapWindowToSegments,
 } from "../lib/srt.js";
@@ -34,18 +35,16 @@ async function signedSourceUrl(bucket, path) {
 /**
  * Clip Intelligence edit list (absolute source seconds): the AI may keep
  * several ranges inside the clip window and skip what it judged boring in
- * between — scene stitches and dead-air cuts alike. intel_json is the
- * transport (no schema migration needed); a future clips.segments column,
- * if one is added manually, wins over it.
+ * between — scene stitches and dead-air cuts alike. A list saved from the
+ * editor (clips.segments) wins over it and is followed to the frame.
  */
 function resolveClipSegments(clip) {
-  if (Array.isArray(clip?.segments) && clip.segments.length > 0) return clip.segments;
+  if (Array.isArray(clip?.segments) && clip.segments.length > 0) return { list: clip.segments, rules: EXACT_CUTS };
   let intel = clip?.intel_json;
   if (typeof intel === "string") {
-    try { intel = JSON.parse(intel); } catch { return null; }
+    try { intel = JSON.parse(intel); } catch { return { list: null }; }
   }
-  const segs = intel?.edit?.segments;
-  return Array.isArray(segs) && segs.length > 0 ? segs : null;
+  return { list: intel?.edit?.segments };
 }
 
 /** Music links come from Jamendo's catalog; ffmpeg must not open any other. */
@@ -156,7 +155,8 @@ export async function processRender(job) {
     // boring in between. The renderer concat-keeps these ranges; captions and
     // b-roll windows re-time onto the merged timeline. Clips without an edit
     // list render the contiguous window exactly as before.
-    const segments = sanitizeSegments(resolveClipSegments(clip), start, start + duration);
+    const edit = resolveClipSegments(clip);
+    const segments = sanitizeSegments(edit.list, start, start + duration, edit.rules);
     const outputDuration = segments
       ? segments.reduce((s, seg) => s + (seg.end - seg.start), 0)
       : duration;
@@ -260,7 +260,9 @@ export async function processRender(job) {
     const watermarkUrl = process.env.WATERMARK_LOGO_URL || null;
     const renderSpecParams = {
       sourceVideoUrl,
-      sourceTrimSeconds: start,
+      // One kept range (only the clip's edges were cut) is a plain window for
+      // every provider, as long as it starts where that range does.
+      sourceTrimSeconds: segments ? segments[0].start : start,
       // The viewer watches the merged timeline: with scene cuts this is the
       // sum of the kept ranges, not the window length.
       durationSeconds: outputDuration,
@@ -343,7 +345,12 @@ export async function processRender(job) {
       captionWords: Math.max(0, Math.min(12, Math.round(Number(clip.caption_words) || 0))),
       // Editor text overlays ("+ Add text") — local/Modal only, see
       // sanitizeTextOverlays above.
-      textOverlays: sanitizeTextOverlays(clip.text_overlays),
+      textOverlays: sanitizeTextOverlays(clip.text_overlays).flatMap((o) => {
+        if (!segments || o.start == null) return [o];
+        // Its window is on the uncut timeline, like the captions' and b-roll's.
+        const w = remapWindowToSegments(o.start, o.end, segments, start);
+        return w ? [{ ...o, ...w }] : [];
+      }),
       outputAspect: clip.output_aspect ?? "9:16",
     };
 
