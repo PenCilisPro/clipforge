@@ -111,6 +111,19 @@ const effectShape = {
   video_saturation: z.coerce.number().int().min(-100).max(100).optional(),
   // Output canvas: 9:16 (TikTok/Shorts), 16:9 (X/Twitter), 1:1 (Square).
   output_aspect: z.enum(["9:16", "16:9", "1:1"]).optional(),
+  // "auto" = the crop follows the speaker, "off" = plain middle crop.
+  video_reframe: z.enum(["auto", "off"]).optional(),
+  // On-screen text for the first seconds; "" = none.
+  hook_caption: z.string().trim().max(80).optional(),
+  // Its time on screen, fades (seconds) and height (% of canvas; null = auto).
+  hook_style: z
+    .object({
+      seconds: z.coerce.number().finite().min(1).max(10),
+      fade_in: z.coerce.number().finite().min(0).max(2),
+      fade_out: z.coerce.number().finite().min(0).max(2),
+      y: z.number().finite().min(5).max(95).nullable(),
+    })
+    .optional(),
 };
 
 const regenerateSchema = z.object({
@@ -219,7 +232,7 @@ const editSchema = z.object({
       })
     )
     .min(1)
-    .max(50)
+    .max(200) // deleting single words adds a range each time
     .optional(),
 });
 
@@ -394,6 +407,9 @@ router.post("/api/clips/:id/edit", requireAuth, renderRateLimit, async (req, res
       "video_saturation",
       "output_aspect",
       "video_fit",
+      "video_reframe",
+      "hook_caption",
+      "hook_style",
     ]) {
       if (body[key] !== undefined) updates[key] = body[key];
     }
@@ -407,7 +423,7 @@ router.post("/api/clips/:id/edit", requireAuth, renderRateLimit, async (req, res
     if (body.segments !== undefined) {
       const kept = body.segments
         .map((s) => ({ start: Math.max(start, s.start), end: Math.min(end, s.end) }))
-        .filter((s) => s.end - s.start > 0.2)
+        .filter((s) => s.end - s.start > 0.05) // a short word between two cuts stays
         .sort((a, b) => a.start - b.start);
       const keptSeconds = kept.reduce((sum, s) => sum + (s.end - s.start), 0);
       if (kept.length === 0 || keptSeconds < 3) {
@@ -458,7 +474,12 @@ const CLIP_COPY_COLUMNS =
   "caption_shadow, caption_shadow_color, caption_shadow_size, caption_position, caption_size, caption_word_spacing, caption_letter_spacing, caption_words, caption_width, caption_anim, caption_x, caption_y, output_aspect, " +
   "video_fit, video_background_blur, video_scale, video_x, video_y, " +
   "video_volume, video_rotate, video_flip, video_brightness, video_contrast, video_saturation, " +
-  "srt_override, broll_json, text_overlays, segments";
+  "srt_override, broll_json, text_overlays, segments, video_reframe, hook_caption, hook_style, intel_json";
+
+/** The hook a clip shows now: the user's own choice, else the AI's first. */
+function currentHook(clip) {
+  return clip.hook_caption ?? clip.intel_json?.hook_captions?.[0] ?? "";
+}
 
 // B-roll segments: stock-provider URLs or the user's own uploaded MP4,
 // referenced as storage:user-uploads/<uid>/broll/<file>.
@@ -593,6 +614,9 @@ router.post("/api/clips/:id/split", requireAuth, renderRateLimit, async (req, re
         // Timed overlays are divided at the cut (see splitOverlays); untimed
         // ones carry into both parts so the look stays the same.
         text_overlays: overlaySplit.part2,
+        video_reframe: clip.video_reframe ?? null,
+        // The hook opens the clip, so only the first part keeps it.
+        hook_caption: "",
         // Absolute source ranges: the worker clamps them to this part's window.
         segments: clip.segments ?? null,
         status: "queued",
@@ -685,6 +709,9 @@ router.post("/api/clips/:id/duplicate", requireAuth, renderRateLimit, async (req
         broll_json: clip.broll_json,
         // Same window, same timing — the copy keeps the overlays as they are.
         text_overlays: clip.text_overlays,
+        video_reframe: clip.video_reframe ?? null,
+        hook_caption: currentHook(clip),
+        hook_style: clip.hook_style ?? null,
         segments: clip.segments ?? null,
         status: "queued",
       })
