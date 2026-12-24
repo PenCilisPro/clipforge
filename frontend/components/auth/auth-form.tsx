@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { sendPasswordResetEmail } from "firebase/auth";
 import { toast } from "sonner";
 import { motion, useAnimationControls, useReducedMotion } from "framer-motion";
 import { Check, Eye, EyeOff, Loader2 } from "lucide-react";
@@ -10,6 +11,7 @@ import { Check, Eye, EyeOff, Loader2 } from "lucide-react";
 import { AuthShowcase } from "@/components/auth/auth-showcase";
 import { Logo } from "@/components/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { auth } from "@/lib/firebase";
 import { cn } from "@/lib/utils";
 import { authErrorMessage } from "@/lib/onboarding";
 import { createClient } from "@/lib/supabase/client";
@@ -144,6 +146,26 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
     }
   }
 
+  async function handleForgot() {
+    setError(null);
+    if (!email.trim()) {
+      fail("Type your email above first, then choose Forgot password.");
+      return;
+    }
+    try {
+      await sendPasswordResetEmail(auth, email.trim());
+    } catch (err) {
+      // Whether an account exists is nobody else's business: same answer.
+      if (!/auth\/user-not-found/.test(String(err))) {
+        fail(authErrorMessage(err));
+        return;
+      }
+    }
+    toast.success("Check your email", {
+      description: "If that address has an account, a link to set a new password is on its way. The link works once and then expires.",
+    });
+  }
+
   async function handleGoogle() {
     setError(null);
     setOauthLoading(true);
@@ -245,9 +267,20 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
               </Row>
 
               <Row anim={item(5)}>
-                <label htmlFor="password" className="text-sm font-medium">
-                  Password
-                </label>
+                <div className="flex items-baseline justify-between">
+                  <label htmlFor="password" className="text-sm font-medium">
+                    Password
+                  </label>
+                  {!isSignup && (
+                    <button
+                      type="button"
+                      onClick={handleForgot}
+                      className="text-[13px] text-muted-foreground underline decoration-foreground/30 underline-offset-4 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      Forgot password?
+                    </button>
+                  )}
+                </div>
                 <div className="relative">
                   <input
                     id="password"

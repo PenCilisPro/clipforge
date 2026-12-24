@@ -15,6 +15,12 @@ const createSchema = z.object({
   scheduled_time_utc: z.coerce.date(),
 });
 
+const patchSchema = z.object({
+  action: z.string().max(20).nullish(),
+  scheduled_time_utc: z.preprocess((v) => v || undefined, z.coerce.date().optional()),
+  caption_text: z.string().max(4000, "Caption text is too long (max 4000 characters)").nullish(),
+});
+
 router.get("/api/schedule", requireAuth, async (req, res, next) => {
   try {
     const { data, error } = await supabaseAdmin
@@ -128,7 +134,7 @@ router.patch("/api/schedule/:id", requireAuth, async (req, res, next) => {
       return res.status(409).json({ error: `Post is already ${post.status}` });
     }
 
-    const { action, scheduled_time_utc, caption_text } = req.body ?? {};
+    const { action, scheduled_time_utc, caption_text } = patchSchema.parse(req.body ?? {});
 
     if (action === "cancel") {
       await removePublishJob(post.bullmq_job_id);
@@ -144,7 +150,11 @@ router.patch("/api/schedule/:id", requireAuth, async (req, res, next) => {
 
     const updates = {};
     if (scheduled_time_utc) {
-      const when = new Date(scheduled_time_utc);
+      // Same rule as creating a post: scheduling belongs to the paid plans.
+      if (!(await isProOrAdmin(req.user.id, req.user.email))) {
+        return res.status(403).json({ error: "Scheduled uploads need a Pro subscription." });
+      }
+      const when = scheduled_time_utc;
       if (when.getTime() < Date.now()) {
         return res.status(400).json({ error: "Scheduled time must be in the future" });
       }
@@ -153,12 +163,7 @@ router.patch("/api/schedule/:id", requireAuth, async (req, res, next) => {
       updates.scheduled_time_utc = when.toISOString();
       updates.bullmq_job_id = String(job.id);
     }
-    if (typeof caption_text === "string") {
-      if (caption_text.length > 4000) {
-        return res.status(400).json({ error: "Caption text is too long (max 4000 characters)" });
-      }
-      updates.caption_text = caption_text;
-    }
+    if (typeof caption_text === "string") updates.caption_text = caption_text;
 
     const { data, error } = await supabaseAdmin
       .from("scheduled_posts")
@@ -169,6 +174,9 @@ router.patch("/api/schedule/:id", requireAuth, async (req, res, next) => {
     if (error) throw error;
     res.json({ post: data });
   } catch (err) {
+    if (err instanceof z.ZodError) {
+      return res.status(400).json({ error: err.issues[0]?.message ?? "Invalid body" });
+    }
     next(err);
   }
 });

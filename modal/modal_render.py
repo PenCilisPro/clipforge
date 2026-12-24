@@ -6,8 +6,8 @@ Why this exists: the worker container is too small to encode video (0.2 vCPU /
 512 MB), so renders normally go to a paid cloud provider. Modal's free plan
 includes $30/month of compute (~600+ core-hours), which is thousands of clips,
 and it runs arbitrary containers — so instead of reimplementing the renderer we
-ship `worker/src/lib/localRender.js` (captions, word-sync ASS, b-roll, 9:16
-cover/contain layouts, watermark, music bed) into the image and call it.
+ship `worker/src/lib/localRender.js` (captions, word-sync ASS, b-roll, speaker
+tracking, 9:16 cover/contain layouts, watermark, music bed) into the image and call it.
 
 Protocol (mirrors the Creatomate provider so the worker needs no changes):
   POST /submit              → { renderId, clipId, spec, webhookUrl } → spawns
@@ -30,6 +30,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import time
 import urllib.request
 from pathlib import Path
@@ -70,7 +71,8 @@ RENDER_MAX_AGE_S = 3 * 24 * 3600
 image = (
     modal.Image.from_registry("node:20-bookworm-slim", add_python="3.13")
         .apt_install("ca-certificates", "curl", "ffmpeg")
-    .pip_install("fastapi[standard]")
+    # OpenCV runs the speaker tracker (modal/reframe.py) next to the encoder.
+    .pip_install("fastapi[standard]", "opencv-python-headless==4.14.0.94", "numpy>=2,<3")
     .add_local_file(str(APP_DIR / "package.json"), "/app/package.json", copy=True)
     .run_commands("cd /app && npm install --omit=dev --no-fund --no-audit")
     .add_local_file(str(APP_DIR / "render-runner.mjs"), "/app/render-runner.mjs", copy=True)
@@ -86,6 +88,11 @@ image = (
     .add_local_file(
         str(REPO_ROOT / "worker/src/lib/ffmpeg.js"), "/app/src/lib/ffmpeg.js", copy=True
     )
+    .add_local_file(
+        str(REPO_ROOT / "worker/src/lib/reframe.js"), "/app/src/lib/reframe.js", copy=True
+    )
+    .add_local_file(str(APP_DIR / "reframe.py"), "/app/reframe.py", copy=True)
+    .add_local_dir(str(APP_DIR / "models"), "/app/models", copy=True)
 )
 
 app = modal.App(APP_NAME, image=image)
@@ -182,6 +189,10 @@ def render_clip(payload: dict) -> dict:
         "TMP_DIR": CONTAINER_TMP,
         "RENDER_THREADS": str(int(RENDER_CPU)),
         "FFMPEG_PATH_OVERRIDE": "/usr/bin/ffmpeg",
+        # Turns speaker tracking on; the renderer falls back to the middle crop
+        # when these are missing or the tracker fails.
+        "REFRAME_SCRIPT": "/app/reframe.py",
+        "REFRAME_PYTHON": sys.executable,
     }
     
     try:
@@ -220,6 +231,11 @@ def render_clip(payload: dict) -> dict:
             status[render_id] = {"status": "failed", "error": message, "createdAt": time.time()}
             _notify(webhook_url, {"id": render_id, "status": "failed", "error_message": message})
             raise RuntimeError(message)
+    # Height of an automatically placed hook, so the editor can show it there.
+    hook_y = None
+    for line in stdout.splitlines():
+        if line.startswith("[local-render] hook_y "):
+            hook_y = line.split()[-1]
     stored_path = os.path.join(RENDERS_DIR, f"{render_id}.mp4")
     # /tmp and the Volume are different filesystems — rename (os.replace)
     # fails with EXDEV; shutil.move copies across the boundary instead.
@@ -230,6 +246,7 @@ def render_clip(payload: dict) -> dict:
         "status": "done",
         "error": None,
         "file": f"{render_id}.mp4",
+        "hook_y": hook_y,
         "createdAt": time.time(),
     }
     print(f"[modal-render] {render_id} done ({os.path.getsize(stored_path)} bytes)")
@@ -238,6 +255,8 @@ def render_clip(payload: dict) -> dict:
     # polls /status, so a failed callback only costs latency.
     download_url = payload.get("downloadUrl")
     if download_url:
+        if hook_y is not None:
+            download_url += f"?hook_y={hook_y}"
         _notify(webhook_url, {"id": render_id, "status": "done", "url": download_url})
 
     return {"renderId": render_id, "file": f"{render_id}.mp4"}
@@ -303,7 +322,11 @@ def web():
         if not record:
             return JSONResponse({"status": "rendering", "error": None})
         return JSONResponse(
-            {"status": record.get("status", "rendering"), "error": record.get("error")}
+            {
+                "status": record.get("status", "rendering"),
+                "error": record.get("error"),
+                "hook_y": record.get("hook_y"),
+            }
         )
 
     @web_app.get("/download/{render_id}")

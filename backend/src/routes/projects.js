@@ -3,7 +3,6 @@ import { z } from "zod";
 import { supabaseAdmin } from "../lib/supabase.js";
 import {
   remove as r2Remove,
-  exists as r2Exists,
   objectSize,
   listByPrefix,
   presignGet,
@@ -11,6 +10,8 @@ import {
 } from "../lib/r2.js";
 import { enqueuePipeline } from "../lib/queues.js";
 import { requireAuth } from "../middleware/auth.js";
+import { perUser } from "../middleware/security.js";
+import { isJamendoUrl, isOwnPath, isPublicWebUrl, uploadProblem } from "../lib/guards.js";
 import { isProOrAdmin } from "../lib/tiers.js";
 import { ensureMonthlyCredits } from "../lib/credits.js";
 import { cached, getProjectDetail, setProjectDetail } from "../lib/responseCache.js";
@@ -59,6 +60,7 @@ const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 // happens remotely from a signed URL, so lifting this later only needs a
 // bigger container.
 const MAX_UPLOAD_BYTES = 1024 * 1024 * 1024;
+const MAX_MANIFEST_BYTES = 64 * 1024;
 
 // Project-level caption defaults — applied to EVERY clip the project creates
 // (the analyze stage seeds them onto each clip row).
@@ -77,6 +79,9 @@ const captionDefaultsShape = {
   // "contain" keeps the whole frame over a blurred zoomed copy of the video.
   video_fit: z.enum(["cover", "contain"]).default("cover"),
   video_background_blur: z.boolean().default(true),
+  // Follow the speaker instead of cropping the middle; opening hook on/off.
+  video_reframe: z.enum(["auto", "off"]).default("auto"),
+  show_hook: z.boolean().default(true),
 };
 
 const createSchema = z
@@ -84,7 +89,11 @@ const createSchema = z
     source_type: z.enum(["url", "upload"]),
     // 'transcript' projects stop after transcription — no AI clips, no renders.
     mode: z.enum(["clips", "transcript"]).default("clips"),
-    source_url: z.string().url().optional(),
+    source_url: z
+      .string()
+      .max(2000)
+      .refine(isPublicWebUrl, "Paste a public http(s) link to a video")
+      .optional(),
     storage_path: z.string().min(1).optional(),
     title: z.string().max(200).nullish(),
     clip_length_pref: z.enum(CLIP_LENGTH_PREFS).default("ai_optimized"),
@@ -97,13 +106,7 @@ const createSchema = z
     music_url: z
       .string()
       .url()
-      .refine((u) => {
-        try {
-          return new URL(u).hostname.endsWith("jamendo.com");
-        } catch {
-          return false;
-        }
-      })
+      .refine(isJamendoUrl)
       .optional(),
     music_title: z.string().trim().max(200).optional(),
     music_artist: z.string().trim().max(200).optional(),
@@ -133,7 +136,7 @@ async function insertJobRow(projectId, jobType, clipId = null) {
   return data.id;
 }
 
-router.post("/api/projects", requireAuth, async (req, res, next) => {
+router.post("/api/projects", requireAuth, perUser(10), async (req, res, next) => {
   try {
     const body = createSchema.parse(req.body);
 
@@ -166,7 +169,7 @@ router.post("/api/projects", requireAuth, async (req, res, next) => {
     // whatever path is stored here with the service role.
     if (body.source_type === "upload") {
       const path = body.storage_path;
-      if (!path.startsWith(`${req.user.id}/`)) {
+      if (!isOwnPath(path, req.user.id)) {
         return res.status(400).json({ error: "Invalid upload path" });
       }
       // Legacy split-upload manifests are tiny JSON — the size cap applies to
@@ -179,14 +182,17 @@ router.post("/api/projects", requireAuth, async (req, res, next) => {
             .json({ error: "Uploaded video not found — try uploading again" });
         }
         if (size > MAX_UPLOAD_BYTES) {
+          await r2Remove([`source-videos/${path}`]).catch(() => {});
           return res.status(413).json({
             error:
               "This video is larger than the 1 GB upload limit. Trim it down, or compress it to a lower bitrate and try again.",
           });
         }
       } else {
-        const fileExists = await r2Exists(`source-videos/${path}`);
-        if (!fileExists) {
+        // The worker reads the manifest into memory, so a huge "manifest" would
+        // crash it. A real one lists about 26 parts. It also adds up the parts.
+        const size = await objectSize(`source-videos/${path}`);
+        if (size == null || size > MAX_MANIFEST_BYTES) {
           return res
             .status(400)
             .json({ error: "Uploaded video not found — try uploading again" });
@@ -225,6 +231,8 @@ router.post("/api/projects", requireAuth, async (req, res, next) => {
         caption_shadow_size: body.caption_shadow_size,
         video_fit: body.video_fit,
         video_background_blur: body.video_background_blur,
+        video_reframe: body.video_reframe,
+        show_hook: body.show_hook,
       })
       .select("*")
       .single();
@@ -345,6 +353,8 @@ router.get("/api/projects/:id", requireAuth, async (req, res, next) => {
       .eq("user_id", userId)
       .single();
     if (error) return res.status(404).json({ error: "Project not found" });
+    // A clip row that names this project but belongs to someone else isn't part of it.
+    project.clips = (project.clips ?? []).filter((c) => c.user_id === userId);
     const freshStamp = `${project.updated_at ?? ""}|${project.activity_at ?? ""}`;
     setProjectDetail(projectId, userId, freshStamp, project.clips ?? [], project.jobs ?? []);
     res.json({ project });
@@ -363,13 +373,7 @@ router.post("/api/projects/:id/music", requireAuth, async (req, res, next) => {
         music_url: z
           .string()
           .url()
-          .refine((u) => {
-            try {
-              return new URL(u).hostname.endsWith("jamendo.com");
-            } catch {
-              return false;
-            }
-          }),
+          .refine(isJamendoUrl),
         music_title: z.string().trim().min(1).max(200),
         music_artist: z.string().trim().max(200).optional(),
         music_mood: z.enum(MUSIC_MOODS),
@@ -378,7 +382,7 @@ router.post("/api/projects/:id/music", requireAuth, async (req, res, next) => {
         music_storage_path: z
           .string()
           .min(1)
-          .refine((p) => p.startsWith(`${req.user.id}/music/`), {
+          .refine((p) => isOwnPath(p, req.user.id, "music/"), {
             message: "Invalid music file",
           }),
         music_title: z.string().trim().min(1).max(200),
@@ -390,10 +394,8 @@ router.post("/api/projects/:id/music", requireAuth, async (req, res, next) => {
 
     // Uploaded tracks must actually exist and belong to the caller.
     if ("music_storage_path" in body) {
-      const fileExists = await r2Exists(`user-uploads/${body.music_storage_path}`);
-      if (!fileExists) {
-        return res.status(400).json({ error: "Uploaded music file not found" });
-      }
+      const problem = await uploadProblem(`user-uploads/${body.music_storage_path}`, "music");
+      if (problem) return res.status(400).json({ error: problem });
     }
 
     const { data: project, error: projectError } = await supabaseAdmin
@@ -451,7 +453,7 @@ export async function deleteProjectCompletely(projectId, userId) {
   // Split uploads live as part-N files under a folder next to manifest.json
   // — remove the whole folder, not just the manifest.
   let sourcePaths = [project.original_video_path];
-  if (project.original_video_path?.endsWith("/manifest.json")) {
+  if (isOwnPath(project.original_video_path, userId) && project.original_video_path.endsWith("/manifest.json")) {
     const folder = project.original_video_path.split("/").slice(0, -1).join("/");
     const keys = await listByPrefix(`source-videos/${folder}/`).catch(() => []);
     if (keys.length) {
@@ -476,7 +478,8 @@ export async function deleteProjectCompletely(projectId, userId) {
     "user-uploads": uploadPaths,
   };
   const keys = Object.entries(byBucket).flatMap(([bucket, paths]) =>
-    paths.filter(Boolean).map((p) => `${bucket}/${p}`)
+    // Only ever delete inside the owner's folder, whatever the rows say.
+    paths.filter((p) => isOwnPath(p, userId)).map((p) => `${bucket}/${p}`)
   );
   await r2Remove(keys).catch(() => {});
 
@@ -522,7 +525,7 @@ const transcriptFormatSchema = z.enum(["md", "pdf", "docx"]);
  *   ?format=pdf  → application/pdf (pdfkit)
  *   ?format=docx → Word document (docx)
  */
-router.get("/api/projects/:id/transcript", requireAuth, async (req, res, next) => {
+router.get("/api/projects/:id/transcript", requireAuth, perUser(20), async (req, res, next) => {
   try {
     const format = transcriptFormatSchema.parse(String(req.query.format ?? "md"));
 

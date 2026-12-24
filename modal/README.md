@@ -10,6 +10,20 @@ Modal's Starter plan includes **$30/month of compute** (~600 core-hours at
 $0.0000131/core-second). One 60 s 1080x1920 clip at 4 vCPU costs roughly
 **$0.004**, i.e. thousands of clips per month inside the free credit.
 
+## Speaker tracking
+
+`modal/reframe.py` finds the speaker in each clip and tells the renderer where
+to crop: one person is followed, two people far apart are stacked, a wide group
+or a screen recording keeps the whole frame. It runs only on Modal; anywhere
+else, and whenever tracking fails, clips use the middle of the frame.
+
+It adds about 7 seconds to a 45-second clip, or roughly $0.0005 of compute.
+The face model in `modal/models/` is YuNet by Shiqi Yu (BSD 3-Clause, commercial
+use allowed); OpenCV is Apache 2.0.
+
+Tests: `python3 -m unittest modal/test_reframe.py` (needs
+`opencv-python-headless`) and `node --test worker/test/reframe.test.mjs`.
+
 ---
 
 ## 1. Install the Modal client (once)

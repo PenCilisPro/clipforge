@@ -48,6 +48,32 @@ function resolveClipSegments(clip) {
   return Array.isArray(segs) && segs.length > 0 ? segs : null;
 }
 
+/** Music links come from Jamendo's catalog; ffmpeg must not open any other. */
+function isJamendoUrl(raw) {
+  try {
+    const url = new URL(raw);
+    return url.protocol === "https:" && /(^|\.)jamendo\.com$/.test(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * On-screen hook for the clip's opening seconds. clips.hook_caption is the
+ * user's own choice from the editor ("" = none); while it is unset, the first
+ * hook the AI wrote for the clip shows, unless the project turned hooks off.
+ */
+function resolveHookCaption(clip, project) {
+  if (typeof clip?.hook_caption === "string") return clip.hook_caption.trim().slice(0, 80);
+  if (project?.show_hook === false) return "";
+  let intel = clip?.intel_json;
+  if (typeof intel === "string") {
+    try { intel = JSON.parse(intel); } catch { return ""; }
+  }
+  const first = Array.isArray(intel?.hook_captions) ? intel.hook_captions[0] : "";
+  return String(first ?? "").trim().slice(0, 80);
+}
+
 /**
  * Text overlays ("+ Add text" in the clip editor): editor-placed standalone
  * text, burned by the local/Modal ASS renderer with the caption mechanics —
@@ -97,10 +123,15 @@ export async function processRender(job) {
 
     const { data: project, error: projectError } = await supabaseAdmin
       .from("projects")
-      .select("id, user_id, original_video_path, transcript_json, music_url, music_storage_path, broll_enabled")
+      .select("*")
       .eq("id", projectId)
       .single();
     if (projectError || !project) throw new Error(`Project ${projectId} not found`);
+    // The result is stored in the clip owner's folder, so a clip row pointing
+    // at someone else's project would hand over that person's video.
+    if (clip.user_id !== project.user_id) {
+      throw new Error("This clip does not belong to the project's owner");
+    }
 
     await setClipStatus(clipId, { status: "rendering" });
     await setProjectStatus(projectId, "processing");
@@ -217,7 +248,7 @@ export async function processRender(job) {
 
     // Music: a Jamendo URL is fetched directly; an uploaded MP3 is signed —
     // but only if it lives in the project owner's own uploads folder.
-    let musicUrl = project.music_url;
+    let musicUrl = isJamendoUrl(project.music_url) ? project.music_url : null;
     if (!musicUrl && project.music_storage_path) {
       if (String(project.music_storage_path).startsWith(`${project.user_id}/music/`)) {
         musicUrl = await signedSourceUrl("user-uploads", project.music_storage_path);
@@ -254,6 +285,11 @@ export async function processRender(job) {
       // zoomed copy of itself (plain black bars when the blur is off).
       videoFit: clip.video_fit === "contain" ? "contain" : "cover",
       videoBackgroundBlur: clip.video_background_blur !== false,
+      // Follow the speaker ("off" = plain middle crop). A manual zoom, pan or
+      // rotation below switches it off by itself, see lib/reframe.js.
+      reframe: (clip.video_reframe ?? project.video_reframe) === "off" ? "off" : "auto",
+      hookCaption: resolveHookCaption(clip, project),
+      hookStyle: clip.hook_style ?? null,
       // CapCut-style frame zoom & pan (editor "Frame" tab). video_scale is %
       // of the fitted frame (100 = untouched), video_x/y are pan offsets as %
       // of the output canvas. The local/Modal renderer scales the fitted

@@ -22,7 +22,7 @@ export default function DashboardLayout({
   children: React.ReactNode;
 }) {
   const router = useRouter();
-  const [user, setUser] = useState<{ id: string; email: string } | null>(null);
+  const [user, setUser] = useState<{ id: string; email: string; admin?: boolean } | null>(null);
   const [profile, setProfile] = useState<Record<string, unknown> | null>(null);
   const [profileLoaded, setProfileLoaded] = useState(false);
 
@@ -77,13 +77,13 @@ export default function DashboardLayout({
 
     (async () => {
       const { data } = await supabase.auth.getUser();
-      const u = data.user as { id: string; email: string } | null;
+      const u = data.user as { id: string; email: string; admin?: boolean } | null;
       if (cancelled) return;
       if (!u) {
         router.replace("/login");
         return;
       }
-      setUser({ id: u.id, email: u.email ?? "" });
+      setUser({ id: u.id, email: u.email ?? "", admin: u.admin });
       void loadProfile(u);
     })();
 
@@ -120,6 +120,7 @@ export default function DashboardLayout({
               user.email?.split("@")[0] ??
               "Creator") as string,
           avatarUrl: (profile?.avatar_url as string | null) ?? null,
+          admin: user.admin,
         }}
         profile={
           profile

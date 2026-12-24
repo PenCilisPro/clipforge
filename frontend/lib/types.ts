@@ -1,3 +1,5 @@
+import type { HookStyle } from "./hook";
+
 export type Plan = "free" | "pro" | "business";
 
 export interface Profile {
@@ -55,6 +57,10 @@ export interface Project {
   // Project-level 9:16 layout defaults — seeded onto every clip.
   video_fit?: VideoFit;
   video_background_blur?: boolean;
+  /** "auto" follows the speaker, "off" crops the middle of the frame. */
+  video_reframe?: "auto" | "off";
+  /** Show the AI's on-screen hook in each clip's opening seconds. */
+  show_hook?: boolean;
   clips?: Clip[];
 }
 
@@ -166,6 +172,14 @@ export interface Clip {
   video_fit: VideoFit;
   /** With video_fit "contain": blurred zoomed background vs black bars. */
   video_background_blur: boolean;
+  /** "auto" follows the speaker, "off" crops the middle; null = project setting. */
+  video_reframe?: "auto" | "off" | null;
+  /** On-screen text for the opening seconds: "" = none, null = the AI's first hook. */
+  hook_caption?: string | null;
+  /** The hook's time on screen, fades and height (see lib/hook.ts); null = defaults. */
+  hook_style?: Partial<HookStyle> | null;
+  /** Where the last render put an automatically placed hook, % of the canvas height. */
+  hook_auto_y?: number | null;
   /** Vertical caption placement on the canvas. */
   caption_position?: "top" | "middle" | "bottom";
   /** Explicit caption font size in px; 0/undefined = template default. */
