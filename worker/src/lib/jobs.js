@@ -1,5 +1,5 @@
 import { supabaseAdmin } from "./supabase.js";
-import { refundProject } from "./credits.js";
+import { refundProject, settleProject } from "./credits.js";
 
 /**
  * Keep the public.jobs row (and therefore the dashboard) in sync with the
@@ -108,9 +108,11 @@ export async function reconcileProjectDone(projectId) {
 
   if (!clips || clips.length === 0) return;
 
+  const anyReady = clips.some((c) => c.status === "ready");
+  if (anyReady) await settleProject(projectId);
+
   const allDone = clips.every((c) => c.status === "ready" || c.status === "failed");
   if (allDone) {
-    const anyReady = clips.some((c) => c.status === "ready");
     if (anyReady) await setProjectStatus(projectId, "done");
     else await failProject(projectId, "None of the clips could be rendered.");
   } else {

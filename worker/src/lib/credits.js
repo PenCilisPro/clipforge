@@ -104,3 +104,18 @@ export async function refundProject(projectId) {
     })
   );
 }
+
+/**
+ * A clip was delivered, so nothing is owed back any more. Without this, someone
+ * could download the clip, make an edit that fails to render, and be refunded.
+ * `credits` on the record is what a refund would return, so it drops to 0; the
+ * record itself stays, and keeps the project from being charged again.
+ */
+export async function settleProject(projectId) {
+  const { error } = await data.supabaseAdmin
+    .from("credit_charges")
+    .update({ credits: 0 })
+    .eq("project_id", projectId);
+  // Tried again each time a clip of the project finishes.
+  if (error) console.error(`[credits] could not settle project ${projectId}: ${error.message}`);
+}
