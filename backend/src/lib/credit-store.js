@@ -4,9 +4,9 @@ import { z } from "zod";
  * Credit packs sold on /dashboard/billing/credits. Admin-editable; stored as
  * JSON in app_branding (key "credit_store"), same pattern as faq_items.
  *
- * Display/config only: there is no payment processor yet, so nothing here
- * grants credits. When checkout is added, the server must recompute the price
- * from this config, never trust a price sent by the browser.
+ * Config only: nothing here grants credits. At checkout the server works the
+ * price out from this again (purchases.js); it never trusts one sent by the
+ * browser.
  */
 
 export const CREDIT_STORE_KEY = "credit_store";

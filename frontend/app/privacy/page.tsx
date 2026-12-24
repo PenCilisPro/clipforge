@@ -18,6 +18,7 @@ const PROCESSORS: { name: string; purpose: string }[] = [
   { name: "Creatomate, Shotstack, Modal", purpose: "rendering clips" },
   { name: "Pexels, Pixabay", purpose: "stock B-roll footage" },
   { name: "Jamendo", purpose: "background music catalog" },
+  { name: "Stripe", purpose: "payments and refunds, if you buy credits" },
 ];
 
 export default function PrivacyPage() {

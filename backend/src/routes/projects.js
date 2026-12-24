@@ -149,7 +149,7 @@ router.post("/api/projects", requireAuth, perUser(10), async (req, res, next) =>
 
     // Credit gate: block new work when the user is out of credits.
     // (Monthly plan allotments are applied first when due.)
-    await ensureMonthlyCredits(req.user.id);
+    await ensureMonthlyCredits(req.user.id, { beforeVideo: true });
     const { data: profile } = await supabaseAdmin
       .from("profiles")
       .select("credits_remaining")
