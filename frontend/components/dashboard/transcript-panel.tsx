@@ -10,6 +10,7 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { RotateCcw, Trash2 } from "lucide-react";
 
+import { wordGap } from "@/lib/caption-text";
 import { cn } from "@/lib/utils";
 import { isCut, type Range, type SpokenWord } from "@/lib/word-cuts";
 
@@ -211,7 +212,7 @@ export function TranscriptPanel({
                   {clock(w.start - clipStart)}
                 </span>
               ) : (
-                " "
+                wordGap(words[i - 1].word, w.word)
               )}
               <span
                 data-word={i}
@@ -229,7 +230,7 @@ export function TranscriptPanel({
                   i >= from && i <= to && "bg-primary/40 text-white hover:bg-primary/40"
                 )}
               >
-                {w.word}
+                {w.word.trim()}
               </span>
             </span>
           );

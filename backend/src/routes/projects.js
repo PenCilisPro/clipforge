@@ -37,6 +37,8 @@ const NICHES = [
   "auto", "podcast", "business", "finance", "fitness", "self_improvement", "relationships",
   "comedy", "true_crime", "tech", "education", "gaming", "faith", "food",
 ];
+// Spoken language of the video; "auto" lets the transcriber work it out.
+const LANGUAGES = ["auto", "th", "en", "es", "pt", "fr", "de", "it", "ru", "hi", "id", "vi", "zh", "ja", "ko"];
 const MUSIC_MOODS = [
   "upbeat", "chill", "dramatic", "corporate", "energetic", "happy", "epic", "background",
 ];
@@ -82,6 +84,9 @@ const captionDefaultsShape = {
   // Follow the speaker instead of cropping the middle; opening hook on/off.
   video_reframe: z.enum(["auto", "off"]).default("auto"),
   show_hook: z.boolean().default(true),
+  // AI-picked keywords in color, and emoji over the captions.
+  caption_highlight: z.boolean().default(true),
+  caption_emoji: z.boolean().default(true),
 };
 
 const createSchema = z
@@ -102,6 +107,7 @@ const createSchema = z
     // (wholesome, funny, sad, ...). Max 4; unknown keys rejected.
     style_prefs: z.array(z.enum(MOMENT_STYLES)).max(4).default([]),
     niche: z.enum(NICHES).default("auto"),
+    language: z.enum(LANGUAGES).default("auto"),
     broll_enabled: z.boolean().default(true),
     music_url: z
       .string()
@@ -215,6 +221,7 @@ router.post("/api/projects", requireAuth, perUser(10), async (req, res, next) =>
         clip_count_tier: body.clip_count_tier,
         style_prefs: body.style_prefs ?? [],
         niche: body.niche ?? "auto",
+        language: body.language,
         broll_enabled: body.broll_enabled,
         music_url: body.music_url ?? null,
         music_title: body.music_title ?? null,
@@ -233,6 +240,8 @@ router.post("/api/projects", requireAuth, perUser(10), async (req, res, next) =>
         video_background_blur: body.video_background_blur,
         video_reframe: body.video_reframe,
         show_hook: body.show_hook,
+        caption_highlight: body.caption_highlight,
+        caption_emoji: body.caption_emoji,
       })
       .select("*")
       .single();
@@ -481,6 +490,8 @@ export async function deleteProjectCompletely(projectId, userId) {
     // Only ever delete inside the owner's folder, whatever the rows say.
     paths.filter((p) => isOwnPath(p, userId)).map((p) => `${bucket}/${p}`)
   );
+  // Parts of a transcript saved while the video was still being processed.
+  keys.push(...(await listByPrefix(`stt-progress/${projectId}/`).catch(() => [])));
   await r2Remove(keys).catch(() => {});
 
   // Children first, so a failure part-way never leaves clips without a

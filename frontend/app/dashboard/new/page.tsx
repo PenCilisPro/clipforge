@@ -96,6 +96,25 @@ const NICHES = [
   { value: "food", label: "Food / cooking" },
 ];
 
+// Spoken languages — kept in sync with LANGUAGES in backend/src/routes/projects.js.
+const LANGUAGES = [
+  { value: "auto", label: "Detect automatically" },
+  { value: "th", label: "Thai" },
+  { value: "en", label: "English" },
+  { value: "es", label: "Spanish" },
+  { value: "pt", label: "Portuguese" },
+  { value: "fr", label: "French" },
+  { value: "de", label: "German" },
+  { value: "it", label: "Italian" },
+  { value: "ru", label: "Russian" },
+  { value: "hi", label: "Hindi" },
+  { value: "id", label: "Indonesian" },
+  { value: "vi", label: "Vietnamese" },
+  { value: "zh", label: "Chinese" },
+  { value: "ja", label: "Japanese" },
+  { value: "ko", label: "Korean" },
+];
+
 interface MusicTrack {
   id: string;
   name: string;
@@ -140,6 +159,7 @@ function NewProjectForm() {
   // Style of the project — the moment vibes the AI should scout for.
   const [stylePrefs, setStylePrefs] = useState<string[]>([]);
   const [niche, setNiche] = useState("auto");
+  const [language, setLanguage] = useState("auto");
   const [brollEnabled, setBrollEnabled] = useState(true);
   const [plan, setPlan] = useState<string>("free");
   const [isAdmin, setIsAdmin] = useState(false);
@@ -258,6 +278,7 @@ function NewProjectForm() {
         clip_length_pref: clipLength,
         style_prefs: stylePrefs,
         niche,
+        language,
         broll_enabled: brollEnabled,
         ...captionStyle,
         ...musicFields(),
@@ -544,6 +565,31 @@ function NewProjectForm() {
 
       {/* Preferences — shared by both creation paths */}
       <div className="mt-6 space-y-6">
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base">Spoken language</CardTitle>
+            <CardDescription>
+              Captions, titles and hooks come out in this language. Picking it
+              yourself is safer than automatic for Thai, or when people mix
+              languages.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Select value={language} onValueChange={setLanguage}>
+              <SelectTrigger className="w-full sm:w-64" aria-label="Spoken language">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {LANGUAGES.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </CardContent>
+        </Card>
+
         {mode === "clips" && (
           <>
         <Card>

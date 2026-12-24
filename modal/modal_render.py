@@ -18,6 +18,9 @@ Protocol (mirrors the Creatomate provider so the worker needs no changes):
   { id, status: "done"|"failed", url, error_message } — the same payload shape
   the backend's /webhooks/render already accepts.
 
+  POST /transcribe          → raw 16 kHz PCM of Thai speech in, timed words out
+                              (thai_stt.py)
+
 Every endpoint requires the shared secret (X-Render-Secret header).
 
 Deploy (from the repo root):
@@ -83,6 +86,9 @@ image = (
         str(REPO_ROOT / "worker/src/lib/captions.js"), "/app/src/lib/captions.js", copy=True
     )
     .add_local_file(
+        str(REPO_ROOT / "worker/src/lib/captionText.js"), "/app/src/lib/captionText.js", copy=True
+    )
+    .add_local_file(
         str(REPO_ROOT / "worker/src/lib/canvas.js"), "/app/src/lib/canvas.js", copy=True
     )
     .add_local_file(
@@ -93,6 +99,28 @@ image = (
     )
     .add_local_file(str(APP_DIR / "reframe.py"), "/app/reframe.py", copy=True)
     .add_local_dir(str(APP_DIR / "models"), "/app/models", copy=True)
+)
+
+# Thai speech to text (thai_stt.py). The model is baked into the image, so a cold
+# start only has to load it.
+THAI_MODEL = "sherpa-onnx-zipformer-thai-2024-06-20"
+THAI_MODEL_SHA256 = "48819951fc31dde9339d44b7a91c60be8e74f928f9959066a0a0827f400049da"
+VAD_SHA256 = "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6"
+SHERPA_MODELS = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models"
+stt_image = (
+    modal.Image.debian_slim(python_version="3.13")
+    .apt_install("curl", "bzip2")
+    .pip_install("sherpa-onnx==2.0.4", "numpy>=2,<3")
+    .run_commands(
+        f"curl -fsSL -o /tmp/thai.tar.bz2 {SHERPA_MODELS}/{THAI_MODEL}.tar.bz2",
+        f"echo '{THAI_MODEL_SHA256}  /tmp/thai.tar.bz2' | sha256sum -c -",
+        "mkdir -p /models/thai && tar -xjf /tmp/thai.tar.bz2 -C /models/thai --strip-components=1"
+        " --wildcards '*/tokens.txt' '*/*.int8.onnx' '*/decoder-epoch-12-avg-5.onnx'",
+        "rm /tmp/thai.tar.bz2",
+        f"curl -fsSL -o /models/thai/silero_vad.onnx {SHERPA_MODELS}/silero_vad.onnx",
+        f"echo '{VAD_SHA256}  /models/thai/silero_vad.onnx' | sha256sum -c -",
+    )
+    .add_local_file(str(APP_DIR / "thai_stt.py"), "/app/thai_stt.py", copy=True)
 )
 
 app = modal.App(APP_NAME, image=image)
@@ -262,6 +290,22 @@ def render_clip(payload: dict) -> dict:
     return {"renderId": render_id, "file": f"{render_id}.mp4"}
 
 
+@app.function(
+    image=stt_image,
+    cpu=2.0,
+    memory=1024,
+    timeout=140,
+    max_containers=4,
+    scaledown_window=20,  # idle time is billed too
+)
+def transcribe_thai(pcm: bytes) -> list[dict]:
+    """Two minutes of audio take about four seconds."""
+    sys.path.insert(0, "/app")
+    import thai_stt
+
+    return thai_stt.transcribe(pcm)
+
+
 # --- HTTP surface ------------------------------------------------------------
 
 @app.function(image=image, secrets=[render_secret], timeout=150, max_containers=8)
@@ -314,6 +358,15 @@ def web():
             }
         )
         return JSONResponse({"ok": True, "renderId": render_id}, status_code=202)
+
+    @web_app.post("/transcribe")
+    async def transcribe(request: Request) -> JSONResponse:
+        _check_secret(request)
+        pcm = await request.body()
+        # The worker sends about two minutes at a time (32,000 bytes a second).
+        if not pcm or len(pcm) > 10 * 60 * 32_000:
+            raise HTTPException(status_code=400, detail="Send 16 kHz mono 16-bit PCM, up to 10 minutes")
+        return JSONResponse({"segments": await transcribe_thai.remote.aio(pcm)})
 
     @web_app.get("/status/{render_id}")
     def render_status(request: Request, render_id: str) -> JSONResponse:

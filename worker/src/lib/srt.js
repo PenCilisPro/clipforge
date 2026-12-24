@@ -3,6 +3,11 @@
  * SRT captions and render-provider-friendly caption data.
  */
 
+import { NO_SPACES_RE, joinWords, splitWords, visibleLength } from "./captionText.js";
+
+/** Silence between two words that starts a new caption (seconds). */
+const CAPTION_PAUSE = 0.6;
+
 function formatSrtTime(seconds) {
   // Whole milliseconds first: rounding them last can print ",1000", a line that
   // parseSrt then drops.
@@ -30,7 +35,7 @@ export function groupWordsIntoCues(words, { startOffset = 0, maxWords = 4, maxCh
       cues.push({
         start: Math.max(0, current.start - startOffset),
         end: Math.max(0, current.end - startOffset),
-        text: current.words.map((w) => w.text).join(" "),
+        text: joinWords(current.words.map((w) => w.text)),
         // Word timings relative to the clip start — used for word-sync
         // caption highlighting.
         words: current.words.map((w) => ({
@@ -43,8 +48,8 @@ export function groupWordsIntoCues(words, { startOffset = 0, maxWords = 4, maxCh
     current = { words: [], start: null, end: null };
   };
 
-  for (const word of words) {
-    const text = String(word.word ?? "").trim();
+  for (const [i, word] of words.entries()) {
+    const text = String(word.word ?? "").trimStart(); // a trailing space ends a Thai phrase
     if (!text) continue;
     const wStart = Number(word.start ?? 0);
     const wEnd = Number(word.end ?? wStart + 0.2);
@@ -53,11 +58,16 @@ export function groupWordsIntoCues(words, { startOffset = 0, maxWords = 4, maxCh
     current.words.push({ text, start: wStart, end: wEnd });
     current.end = wEnd;
 
-    const chars = current.words.map((w) => w.text).join(" ").length;
-    const pauseAfter = wEnd - Number(words[words.indexOf(word) + 1]?.start ?? wEnd) > 0.6;
+    const chars = visibleLength(joinWords(current.words.map((w) => w.text)));
+    // Dictionary words are shorter in scripts without spaces, and a caption
+    // that ends where the phrase ends reads better than a full one.
+    const unspaced = NO_SPACES_RE.test(text);
+    const limit = unspaced ? maxWords + 2 : maxWords;
+    const phraseEnd = unspaced && /\s$/u.test(text) && chars >= maxChars / 3;
+    const pauseAfter = Number(words[i + 1]?.start ?? wEnd) - wEnd > CAPTION_PAUSE;
     const isSentenceEnd = /[.!?]$/.test(text);
 
-    if (current.words.length >= maxWords || chars >= maxChars || pauseAfter || isSentenceEnd) {
+    if (current.words.length >= limit || chars >= maxChars || pauseAfter || phraseEnd || isSentenceEnd) {
       flush();
     }
   }
@@ -90,10 +100,6 @@ export function buildCaptionsForClip(transcriptJson, clipStart, clipEnd) {
   return { cues, srt: cuesToSrt(cues) };
 }
 
-/** Scripts written without spaces between words. */
-const NO_SPACES_RE = /[\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
-const wordSegmenter = new Intl.Segmenter("th", { granularity: "word" });
-
 const matchKey = (s) => String(s ?? "").toLowerCase().replace(/[^\p{L}\p{M}\p{N}']/gu, "");
 
 /**
@@ -114,6 +120,8 @@ export function matchWords(text, transcript, cursor = 0, to = Infinity) {
     return null;
   };
   for (const token of String(text ?? "").trim().split(/\s+/).filter(Boolean)) {
+    // A phrase ended here: its last word keeps the space (see captionText.js).
+    if (out.length && NO_SPACES_RE.test([...token][0]) && NO_SPACES_RE.test([...out.at(-1).text].at(-1))) out.at(-1).text += " ";
     if (!NO_SPACES_RE.test(token)) {
       const key = matchKey(token);
       out.push({ text: token, hit: find((k) => k === key) });
@@ -122,8 +130,7 @@ export function matchWords(text, transcript, cursor = 0, to = Infinity) {
     let rest = token;
     while (rest) {
       const hit = find((k) => rest.toLowerCase().startsWith(k));
-      let size = hit == null ? 0 : transcript[hit].key.length;
-      if (hit == null) for (const part of wordSegmenter.segment(rest)) { size = part.segment.length; break; }
+      let size = hit == null ? splitWords(rest)[0].length : transcript[hit].key.length;
       // Punctuation stays with the word before it.
       while (size < rest.length && !matchKey(rest[size])) size++;
       out.push({ text: rest.slice(0, size), hit });
@@ -339,11 +346,12 @@ export function withoutCutWords(cue, isCut) {
   let text = "";
   let at = 0;
   for (const w of words) {
-    const i = cue.text.indexOf(w.text, at);
-    if (i < 0) return { ...cue, words: kept, text: kept.map((k) => k.text).join(" ") };
+    const word = w.text.trim(); // its phrase space stays in the text
+    const i = cue.text.indexOf(word, at);
+    if (i < 0) return { ...cue, words: kept, text: joinWords(kept.map((k) => k.text)) };
     text += cue.text.slice(at, i);
-    if (kept.includes(w)) text += w.text;
-    at = i + w.text.length;
+    if (kept.includes(w)) text += word;
+    at = i + word.length;
   }
   return { ...cue, words: kept, text: (text + cue.text.slice(at)).replace(/\s+/g, " ").trim() };
 }

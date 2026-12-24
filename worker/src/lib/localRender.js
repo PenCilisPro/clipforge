@@ -1,7 +1,8 @@
-import { RENDER_STYLES, captionFont } from "./captions.js";
+import { RENDER_STYLES, captionFont, fontForText } from "./captions.js";
+import { NO_SPACES_RE, cleanMarks, joinWords, keywordColor, lineStarts, matchMarks, splitWords, wordGap } from "./captionText.js";
 import { aspectDimensions } from "./canvas.js";
 import { ensureTmpDir, tmpPath, TMP_DIR, runFfmpeg, cleanup, downloadToFile, probeMedia } from "./ffmpeg.js";
-import { wantsReframe, reframeAvailable, planReframe, buildReframeFilter, placeHook, hookHalf, hookFontSize, hookLines, normalizeHookStyle } from "./reframe.js";
+import { wantsReframe, reframeAvailable, planReframe, buildReframeFilter, placeHook, hookHalf, hookFontSize, hookLines, normalizeHookStyle, textWidthEm } from "./reframe.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -209,12 +210,12 @@ function regroupCuesByWords(cues, n) {
   const list = Array.isArray(cues) ? cues : [];
   const words = [];
   for (const c of list) {
-    const raw = String(c?.text ?? "").trim().split(/\s+/).filter(Boolean);
+    const raw = splitWords(c?.text);
     if (raw.length === 0) continue;
     const timed =
       Array.isArray(c.words) && c.words.length > 0
         ? c.words.map((w) => ({
-            text: String(w?.text ?? w?.word ?? "").trim(),
+            text: String(w?.text ?? w?.word ?? "").trimStart(),
             start: Number(w?.start) || 0,
             end: Number(w?.end) || 0,
           }))
@@ -241,7 +242,7 @@ function regroupCuesByWords(cues, n) {
       id: `grp-${i}`,
       start: chunk[0].start,
       end: chunk[chunk.length - 1].end,
-      text: chunk.map((w) => w.text).join(" "),
+      text: joinWords(chunk.map((w) => w.text)),
       words: chunk,
     });
   }
@@ -276,6 +277,9 @@ export function buildAssSubtitles({
   // block near the end of this function for the exact rules.
   textOverlays = [],
   durationSeconds = 0,
+  // Keywords to color, clips.caption_marks: [{ text, highlight, emoji }]. The
+  // emoji are pictures laid over the video, see planEmoji below.
+  captionMarks = [],
   // On-screen hook for the opening seconds, or null: { text, y, seconds,
   // fade_in, fade_out } with y = block center as a share of the canvas height.
   hook = null,
@@ -376,7 +380,7 @@ export function buildAssSubtitles({
   // spaces, so both stay identical.
   const fspPx = round1(((Number(captionLetterSpacing) || 0) / 100) * fontSize);
   const fspTag = fspPx !== 0 ? `{\\fsp${fspPx}}` : "";
-  const wordGap = " ".repeat(1 + Math.max(0, Math.min(5, Math.round(Number(captionWordSpacing) || 0))));
+  const extraGap = " ".repeat(Math.max(0, Math.min(5, Math.round(Number(captionWordSpacing) || 0))));
   // Soften the drop shadow only for unboxed styles (boxed events get a hard
   // offset shadow box, which reads like the overlay's box shadow anyway).
   const blurTag = shadowOn && !boxed ? "{\\blur1.5}" : "";
@@ -415,6 +419,16 @@ export function buildAssSubtitles({
     // shake / typewriter / slideUp / none / boxed pop-bounce: instant
     // accent; motion (if any) comes from the line-level intro below.
     return `{\\c${accentColor}}`;
+  };
+  // Marked keywords keep their own color; only where the spoken word shows by
+  // color alone does the accent win while the word is said.
+  const keyColor = assColor(keywordColor(captionStyle));
+  const paintWord = (word, isKeyword, isActive, isLast) => {
+    if (isActive) {
+      const keep = isKeyword && wordScaleAnim ? `{\\c${keyColor}}` : "";
+      return `${activeWordOpen()}${keep}${word}${activeWordClose(isLast)}`;
+    }
+    return isKeyword ? `{\\c${keyColor}}${word}{\\c${primary}}` : word;
   };
   // Restore the inline state after the active word so the rest of the line
   // renders in the inactive color at normal scale. Skipped when nothing
@@ -571,10 +585,27 @@ export function buildAssSubtitles({
   );
   const wordSync = wordTotal > 0 && wordTotal <= 400;
 
-  const wordsOf = (cue) =>
-    Array.isArray(cue.words) && cue.words.length > 0
-      ? cue.words.map((w) => assText(w.text))
-      : assText(cue.text).split(/\s+/).filter(Boolean);
+  const rawWords = usableCues.map((cue) =>
+    Array.isArray(cue.words) && cue.words.length > 0 ? cue.words.map((w) => String(w.text ?? "")) : splitWords(cue.text)
+  );
+  const hits = matchMarks(rawWords.flat(), cleanMarks(captionMarks).filter((m) => m.highlight));
+  const lineLimit = captionLineLimit({ width, captionWidth: widthPct, fontSize, letterSpacing: fspPx });
+
+  // The cues' words ready to print, each with what goes before it.
+  let seen = 0;
+  const cueLines = usableCues.map((cue, c) => {
+    const raw = rawWords[c];
+    const marks = hits.slice(seen, (seen += raw.length));
+    // libass wraps at spaces only, so text without them gets its breaks here.
+    const starts = new Set(NO_SPACES_RE.test(raw.join("")) ? lineStarts(raw, textWidthEm, lineLimit) : []);
+    return raw.map((w, i) => ({
+      text: def.uppercase ? assText(w).toUpperCase() : assText(w),
+      before: i === 0 ? "" : starts.has(i) ? "\\N" : wordGap(raw[i - 1], w) + extraGap,
+      keyword: Boolean(marks[i]),
+    }));
+  });
+  const printLine = (words, active) =>
+    words.map((w, j) => w.before + paintWord(w.text, w.keyword, j === active, j === words.length - 1)).join("");
 
   const pushEvent = (start, end, body, intro = "") => {
     // \move already carries the full position — never emit it alongside \pos
@@ -585,15 +616,14 @@ export function buildAssSubtitles({
     );
   };
 
-  for (const cue of usableCues) {
+  for (const [c, cue] of usableCues.entries()) {
     if (!wordSync || !Array.isArray(cue.words) || cue.words.length === 0) {
       // Static cue: one event spanning the whole cue. The overlay draws no
       // accent without word timings, so the render doesn't either; only the
       // slideUp intro still plays (there it is a container animation).
       const start = Math.max(0, Number(cue.start) || 0);
       const end = Math.max(start + 0.08, Number(cue.end) || start + 1);
-      const words = wordsOf(cue).map((w) => (def.uppercase ? w.toUpperCase() : w));
-      pushEvent(start, end, words.join(wordGap), lineIntro(true));
+      pushEvent(start, end, printLine(cueLines[c], -1), lineIntro(true));
       continue;
     }
     const cueEnd = Math.max(Number(cue.start) || 0, Number(cue.end) || 0);
@@ -607,18 +637,11 @@ export function buildAssSubtitles({
         Math.max(start + 0.08, nextStart ?? cueEnd),
         Math.max(cueEnd, start + 0.08)
       );
-      const words = wordsOf(cue).map((word) => (def.uppercase ? word.toUpperCase() : word));
       // Typewriter keeps the overlay's reveal: words after the active one
       // stay hidden (they still occupy space in the overlay; ASS can't
       // reserve mid-line space, so the line grows — the standard equivalent).
-      const visible = anim === "typewriter" ? words.slice(0, i + 1) : words;
-      const body = visible
-        .map((word, j) =>
-          j === i
-            ? `${activeWordOpen()}${word}${activeWordClose(j === visible.length - 1)}`
-            : word
-        )
-        .join(wordGap);
+      const visible = anim === "typewriter" ? cueLines[c].slice(0, i + 1) : cueLines[c];
+      const body = printLine(visible, i);
       pushEvent(start, end, body, lineIntro(i === 0));
     }
   }
@@ -629,6 +652,90 @@ export function buildAssSubtitles({
 }
 
 /** Fetch the caption TTF into the shared fonts dir (cached by family). */
+/** How many em of text fit on one caption line (Kanit's line is 1.58 em high). */
+function captionLineLimit({ width, captionWidth, fontSize, letterSpacing = 0 }) {
+  const em = fontSize / 1.58;
+  // Leave room for the spoken word growing in the pop and bounce animations.
+  return ((width * captionWidth) / 100 / (em + Math.max(0, letterSpacing))) * 0.93;
+}
+
+/**
+ * When and where each emoji shows: above the caption (below it when there is no
+ * room), from the moment its word is said until that caption ends. libass can
+ * only draw one-color emoji, so these are pictures laid over the finished frame.
+ * @returns [{ emoji, start, end, x, y, size }] in seconds and canvas px
+ */
+export function planEmoji({
+  captionCues = [], captionWords = 0, captionMarks = [], captionStyle = "classic",
+  captionSize = 0, captionWidth = 90, captionPosition = "bottom", captionX = null, captionY = null,
+  durationSeconds = Infinity, width = 1080, height = 1920, hook = null,
+}) {
+  const marks = cleanMarks(captionMarks).filter((m) => m.emoji);
+  if (!marks.length) return [];
+  const cues = regroupCuesByWords(captionCues, captionWords).filter((c) => c?.words?.length);
+  const words = cues.flatMap((cue) => cue.words.map((w) => ({ ...w, cue })));
+  const hits = matchMarks(words.map((w) => w.text), marks);
+  const fontSize = Number(captionSize) > 0 ? Math.min(Math.round(Number(captionSize)), 200) : PREVIEW_DEFAULT_FONT_SIZE;
+  const limit = captionLineLimit({ width, captionWidth: Math.min(100, Math.max(20, Number(captionWidth) || 90)), fontSize });
+  const pad = styleDef(captionStyle).background ? Math.max(6, Math.round(fontSize * 0.22)) : 0;
+  const size = Math.round(Math.min(220, Math.max(90, fontSize * 1.8)));
+  const gap = Math.round(fontSize * 0.3);
+  const custom = captionX != null && captionY != null;
+  const used = new Set();
+  const out = [];
+  let freeAt = 0;
+  words.forEach((w, i) => {
+    const hit = hits[i];
+    if (!hit?.first || used.has(hit.mark) || out.length >= 12) return;
+    const start = Math.max(0, Number(w.start) || 0);
+    const end = Math.min(durationSeconds, Math.max(Number(w.cue.end) || 0, start + 0.9));
+    if (start < freeAt || end - start < 0.4) return;
+    const lines = 1 + lineStarts(w.cue.words.map((x) => x.text), textWidthEm, limit).length;
+    const half = (lines * fontSize) / 2 + pad;
+    const center = custom ? (Number(captionY) / 100) * height
+      : captionPosition === "top" ? height * 0.08 + half - pad
+      : captionPosition === "middle" ? height / 2
+      : height * 0.92 - half + pad;
+    const above = center - half - gap - size;
+    const y = Math.round(above >= height * 0.06 ? above : center + half + gap);
+    // The opening hook owns its spot until it is gone.
+    if (hook && start < hook.seconds && y < (hook.y + hook.half) * height && y + size > (hook.y - hook.half) * height) return;
+    const x = Math.round((custom ? (Number(captionX) / 100) * width : width / 2) - size / 2);
+    used.add(hit.mark);
+    freeAt = end;
+    out.push({ emoji: hit.mark.emoji, start, end, x: Math.min(width - size, Math.max(0, x)), y, size });
+  });
+  return out;
+}
+
+const EMOJI_BASE = "https://cdn.jsdelivr.net/npm/@lobehub/fluent-emoji-3d@1.1.0/assets/";
+
+/** Microsoft's Fluent emoji (MIT) as a local picture, or null when it can't be had. */
+async function ensureEmoji(emoji) {
+  const dir = path.join(TMP_DIR, "emoji");
+  await fs.mkdir(dir, { recursive: true });
+  const code = [...emoji].map((ch) => ch.codePointAt(0).toString(16)).join("-");
+  // Models and keyboards are careless with the invisible "show as picture" mark.
+  for (const name of new Set([code, `${code}-fe0f`, code.replace(/-fe0f/g, "")])) {
+    const dest = path.join(dir, `${name}.webp`);
+    try {
+      await fs.access(dest);
+      return dest;
+    } catch { /* not fetched yet */ }
+    try {
+      const res = await fetch(`${EMOJI_BASE}${name}.webp`, { signal: AbortSignal.timeout(10_000) });
+      if (!res.ok) continue;
+      await fs.writeFile(`${dest}.${process.pid}`, Buffer.from(await res.arrayBuffer()));
+      await fs.rename(`${dest}.${process.pid}`, dest);
+      return dest;
+    } catch (err) {
+      console.warn(`[local-render] emoji ${name} not available: ${err?.message ?? err}`);
+      return null;
+    }
+  }
+  return null;
+}
+
 async function ensureFont(fontKey) {
   const font = captionFont(fontKey);
   const parsed = new URL(font.src);
@@ -756,6 +863,8 @@ export function buildFilterGraph({
   // raw input. "[0:v]" (contiguous) when there is no cut list. The value is a
   // full padded reference, so the cut path passes "[vcut]" verbatim.
   cutVideoIn = "[0:v]",
+  // Emoji pictures over the captions: planEmoji's list plus each one's input.
+  emoji = [],
 }) {
   const parts = [];
 
@@ -915,7 +1024,16 @@ export function buildFilterGraph({
     parts.push(`[${prev}][wm]overlay=x=main_w-overlay_w-36:y=36:enable='between(t,0,${fmt(durationSeconds)})'[owm]`);
     prev = "owm";
   }
-  parts.push(`[${prev}]ass=${assFile}:fontsdir=fonts:shaping=complex[vout]`);
+  parts.push(`[${prev}]ass=${assFile}:fontsdir=fonts:shaping=complex[${emoji.length ? "cap" : "vout"}]`);
+  emoji.forEach((e, i) => {
+    const from = fmt(e.start);
+    parts.push(`[${e.input}:v]scale=${e.size}:${e.size}:flags=lanczos,format=yuva420p[em${i}]`);
+    // Slides up into place over its first 0.15 s.
+    parts.push(
+      `[${i ? `emo${i - 1}` : "cap"}][em${i}]overlay=x=${e.x}:y='${e.y}+${Math.round(e.size * 0.3)}*pow(max(0,1-(t-${from})/0.15),2)'` +
+        `:enable='between(t,${from},${fmt(e.end)})'[${i === emoji.length - 1 ? "vout" : `emo${i}`}]`
+    );
+  });
   return parts.join(";\n");
 }
 
@@ -930,10 +1048,11 @@ async function renderOnce(spec, outputRel, { width, height, withMusic }) {
     captionCues = [],
     // "Words per screen" regroup size (0 = off — render cues as edited).
     captionWords = 0,
+    captionMarks = [],
     // Scene cuts: edit decision list in ABSOLUTE source seconds (from Clip
     // Intelligence or the editor). null/one range = render one window.
     segments = null,
-    captionFontKey = "anton",
+    captionFontKey: wantedFont = "anton",
     captionStyle = "classic",
     captionTextColor = "#ffffff",
     captionStroke = false,
@@ -975,6 +1094,7 @@ async function renderOnce(spec, outputRel, { width, height, withMusic }) {
     hookStyle = null,
   } = spec;
 
+  const captionFontKey = fontForText(wantedFont, (captionCues ?? []).map((c) => c?.text).join(""));
   await ensureFont(captionFontKey);
   if (hookCaption) await ensureFont(HOOK_FONT);
   // Overlay fonts may differ from the caption font — every distinct overlay
@@ -1082,6 +1202,7 @@ async function renderOnce(spec, outputRel, { width, height, withMusic }) {
     buildAssSubtitles({
       captionCues,
       captionWords,
+      captionMarks,
       captionFontKey,
       captionStyle,
       captionTextColor,
@@ -1129,6 +1250,20 @@ for (const b of broll) inputs.push("-ss", fmt(Math.max(0, Number(b.start))), ...
     inputs.push("-stream_loop", "-1", ...MEDIA_ONLY, "-i", String(musicTrack.url));
   }
 
+  // A missing emoji picture is left out; it must never cost the clip.
+  const emoji = [];
+  const planned = planEmoji({
+    captionCues, captionWords, captionMarks, captionStyle, captionSize, captionWidth, captionPosition,
+    captionX, captionY, durationSeconds, width, height,
+    hook: hookCaption ? { ...hookLook, y: hookY, half: hookHalf(hookCaption, width, height) } : null,
+  });
+  for (const e of planned) {
+    const file = await ensureEmoji(e.emoji);
+    if (!file) continue;
+    emoji.push({ ...e, input: inputs.filter((a) => a === "-i").length });
+    inputs.push("-i", file);
+  }
+
   const graphFileRel = `graph-${path.basename(outputRel, ".mp4")}.txt`;
   const graph = buildFilterGraph({
     broll,
@@ -1148,6 +1283,7 @@ for (const b of broll) inputs.push("-ss", fmt(Math.max(0, Number(b.start))), ...
     videoContrast,
     videoSaturation,
     cutVideoIn: framed ? framed.out : cut ? cut.v : "[0:v]",
+    emoji,
   });
   const lead = [cut?.filter, framed?.filter].filter(Boolean).map((f) => `${f};\n`).join("");
   // The cut filter (trim/atrim per range + concat) must be in the graph

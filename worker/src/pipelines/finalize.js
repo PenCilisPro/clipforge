@@ -1,6 +1,6 @@
 import { supabaseAdmin } from "../lib/supabase.js";
 import { uploadFile as r2UploadFile, remove as r2Remove } from "../lib/r2.js";
-import { setJobStatus, reconcileProjectDone } from "../lib/jobs.js";
+import { setJobStatus, reconcileProjectDone, isFinalAttempt } from "../lib/jobs.js";
 import {
   ensureTmpDir,
   tmpPath,
@@ -152,6 +152,8 @@ export async function processFinalize(job) {
 
     return await finalizeClip({ projectId, clipId, renderUrl, jobRowId: rowId });
   } catch (error) {
+    // Another try is coming: leave the clip as it is (see render.js).
+    if (!isFinalAttempt(job, error)) throw error;
     if (clipId) {
       await supabaseAdmin
         .from("clips")

@@ -3,6 +3,7 @@ import ffmpegStatic from "ffmpeg-static";
 import ffprobeStatic from "@ffprobe-installer/ffprobe";
 import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 
@@ -298,6 +299,49 @@ export async function extractRawPcm(inputPath, outputPath) {
     "-f", "s16le",
     outputPath,
   ]);
+}
+
+/**
+ * Compress raw mono 16 kHz PCM to a small MP3 for a speech service (about
+ * 0.7 MB for two minutes, against 3.8 MB raw). In memory: slices are short.
+ */
+export function encodeSpeechMp3(pcm) {
+  return new Promise((resolve, reject) => {
+    const proc = spawn(
+      FFMPEG_PATH,
+      [
+        "-hide_banner", "-loglevel", "error", "-threads", "1",
+        "-f", "s16le", "-ar", "16000", "-ac", "1", "-i", "pipe:0",
+        "-c:a", "libmp3lame", "-b:a", "48k", "-f", "mp3", "pipe:1",
+      ],
+      { stdio: ["pipe", "pipe", "pipe"] }
+    );
+    if (FFMPEG_NICE) {
+      try {
+        os.setPriority(proc.pid, 19);
+      } catch {
+        // Priority is a courtesy to the API next door, never a reason to fail.
+      }
+    }
+    const out = [];
+    let stderr = "";
+    const timer = setTimeout(() => proc.kill("SIGKILL"), 5 * 60 * 1000);
+    proc.stdout.on("data", (chunk) => out.push(chunk));
+    proc.stderr.on("data", (chunk) => {
+      stderr = (stderr + chunk).slice(-800);
+    });
+    proc.stdin.on("error", () => {}); // the exit code below says why
+    proc.on("error", (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+    proc.on("close", (code) => {
+      clearTimeout(timer);
+      if (code === 0) resolve(Buffer.concat(out));
+      else reject(new Error(`ffmpeg could not compress the audio (exit ${code}): ${stderr}`));
+    });
+    proc.stdin.end(pcm);
+  });
 }
 
 // Heavy re-encode trims are serialized: two concurrent 4K trims OOM small

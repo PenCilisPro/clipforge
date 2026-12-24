@@ -19,7 +19,7 @@ Turn long-form videos (podcasts, YouTube videos, webinars) into short, viral-rea
 ┌─────────▼──────────────────────────────────────────┐   ┌──────────────────────┐
 │ Firebase (Auth + Firestore)                        │   │ worker (BullMQ)      │
 │ profiles · projects · clips · jobs ·               │   │ FFmpeg trim/thumb    │
-│ scheduled_posts · social_connections               │   │ Google STT           │
+│ scheduled_posts · social_connections               │   │ Whisper (free tier)  │
 │ Cloudflare R2 (file storage)                       │   │ z.ai GLM analysis    │
 └────────────────────────────────────────────────────┘   │ Creatomate render    │
                                                          │ scheduled publishing │
@@ -35,8 +35,8 @@ security rules ([`firestore.rules`](firestore.rules)) replacing RLS.
 ### Pipeline (per project)
 
 1. **download** — RapidAPI downloader fetches the source URL → stored in the R2 `source-videos/` prefix (uploads skip this stage)
-2. **transcribe** — FFmpeg extracts the audio in a single pass as raw mono 16 kHz PCM → fixed 55-second byte slices go to Google Speech-to-Text (enableWordTimeOffsets) one at a time → word-level transcript saved + credits deducted
-3. **analyze** — z.ai (Zhipu GLM, OpenAI-compatible API) returns strict JSON clip suggestions `{start, end, title, hook, virality_score, reason, hashtags}` → one `clips` doc per suggestion
+2. **transcribe** — FFmpeg extracts the audio in a single pass as raw mono 16 kHz PCM → cut at quiet spots every ~2 minutes, four slices at a time go to Whisper large v3 turbo on Cloudflare Workers AI (Groq's free plan second) → word-level transcript saved + credits deducted. A counter in R2 keeps every request inside the free allowance; when it is used up the job waits for the reset and carries on from the slices already done
+3. **analyze** — z.ai (Zhipu GLM, OpenAI-compatible API) returns strict JSON clip suggestions `{start, end, title, hook, virality_score, reason, hashtags}` → one `clips` doc per suggestion. If the AI can't pick clips, the project fails with a plain message and its credits are returned
 4. **render** (per clip) — the worker hands the render provider a signed R2 source URL and trim offset; the provider cuts and renders the 1080×1920 clip with the caption track. `RENDER_PROVIDER=local` renders with ffmpeg on the worker itself (no webhook needed — the pipeline finalizes inline); the cloud providers (Creatomate/Shotstack) render remotely and complete via the required webhook (`RENDER_WEBHOOK_URL`).
 5. **finalize** — the backend verifies the render callback; the worker streams the finished MP4 from the provider's CDN into R2 and creates its poster from the final output. The MP4 is optionally mirrored to Cloudflare Stream for playback.
 
@@ -116,7 +116,7 @@ Requires a local **Redis** (`docker run -p 6379:6379 redis:7`) and **FFmpeg** (b
 | Feature | Keys |
 |---|---|
 | URL download | RapidAPI key + downloader endpoint (`RAPIDAPI_KEY`, `RAPIDAPI_HOST`, `RAPIDAPI_DOWNLOADER_URL`) |
-| Transcription | Google Cloud service-account JSON (`GOOGLE_APPLICATION_CREDENTIALS` path or `GOOGLE_CREDENTIALS_JSON` inline) |
+| Transcription | `CLOUDFLARE_AI_API_TOKEN` (Workers AI free allowance, about 3.4 hours of video a day), optionally `GROQ_API_KEY` (Groq free plan). Thai goes to the Modal renderer's own Thai model when `MODAL_RENDER_URL` is set ([modal/README.md](modal/README.md)) |
 | AI clip detection | z.ai / Zhipu GLM (`ZAI_API_KEY`, optional `ZAI_API_BASE_URL`, `ZAI_MODEL`; default model `glm-4.5-flash` — free tier) |
 | Rendering | `RENDER_PROVIDER=local` — ffmpeg renders on the worker itself: no usage credits, no watermark (uses worker CPU; `RENDER_THREADS` raises parallelism; quality via `RENDER_PRESET`=fast default, `RENDER_CRF`=18 default, `RENDER_AUDIO_BITRATE`=192k). Or cloud: **Modal** (`MODAL_RENDER_URL` + `MODAL_RENDER_SECRET` — free-tier serverless ffmpeg running this repo's own renderer, no watermark, see [modal/README.md](modal/README.md)), Creatomate (`CREATOMATE_API_KEY`; `RENDER_FRAME_RATE` up to 60) or Shotstack (`SHOTSTACK_API_KEY`) — the last two are metered per render |
 | Publishing | `YOUTUBE_CLIENT_ID/SECRET`, `META_APP_ID/SECRET` (IG + FB), `TIKTOK_CLIENT_KEY/SECRET` |

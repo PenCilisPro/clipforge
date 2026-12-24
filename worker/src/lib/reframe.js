@@ -264,6 +264,8 @@ const letterWidth = (ch) => {
   return (LATIN[c - 0x20] ?? THAI[c - 0xe01] ?? (c >= 0x2e80 ? 100 : 80)) / 100;
 };
 const MARK = new RegExp("\\p{M}", "u"); // sits on the letter before it
+/** Width in em, by Kanit's letters; close enough for the other caption fonts. */
+export const textWidthEm = (text) => Array.from(text).reduce((sum, ch) => sum + letterWidth(ch), 0);
 const NO_SPACES = /[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u9fff]/;
 
 /**

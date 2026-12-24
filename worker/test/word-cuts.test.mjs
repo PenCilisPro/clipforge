@@ -151,3 +151,18 @@ test("caption times stay on the frame grid over many cuts", () => {
 test("SRT times never print a fourth millisecond digit", () => {
   assert.equal(parseSrt(cuesToSrt([{ start: 1.9996, end: 59.9999, text: "a" }])).length, 1);
 });
+
+test("Thai: a deleted word takes no phrase space with it", () => {
+  // "ครับ " ends a phrase, the way transcripts store it.
+  const spoken = say([["วันนี้"], ["เรา"], ["จะ"], ["ดู"], ["บอล"], ["ครับ "], ["ใคร"], ["ชนะ"], ["บ้าง", 0.4]]);
+  for (const [drop, want] of [
+    [[5, 5], "วันนี้เราจะดูบอล ใครชนะบ้าง"],
+    [[1, 1], "วันนี้จะดูบอลครับ ใครชนะบ้าง"],
+    [[6, 6], "วันนี้เราจะดูบอลครับ ชนะบ้าง"],
+  ]) {
+    const { rendered, preview } = edit(spoken, [drop], [{ start: 0, end: 3.7, text: "วันนี้เราจะดูบอลครับ ใครชนะบ้าง" }]);
+    assert.equal(rendered[0].text, want);
+    assert.equal(preview[0].text, want);
+    assert.deepEqual(preview[0].words.map((w) => w.word), rendered[0].words.map((w) => w.text));
+  }
+});

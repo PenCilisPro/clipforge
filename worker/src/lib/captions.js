@@ -23,6 +23,8 @@
  * Cues without timings fall back to one static clip per cue.
  */
 
+import { splitWords, wordGap } from "./captionText.js";
+
 // All URLs verified reachable; families match the fonts' internal name tables.
 export const CAPTION_FONTS = {
   anton: {
@@ -186,6 +188,12 @@ export const CAPTION_FONTS = {
     label: "Special Elite",
   },
 };
+
+/** The caption fonts that contain Thai letters; the others would draw boxes. */
+const THAI_FONTS = new Set(["kanit", "prompt", "mitr"]);
+export function fontForText(key, text) {
+  return /[\u0E00-\u0E7F]/.test(String(text ?? "")) && !THAI_FONTS.has(key) ? "kanit" : key;
+}
 
 export function captionFont(key) {
   return CAPTION_FONTS[key] ?? CAPTION_FONTS.anton;
@@ -527,14 +535,18 @@ export function captionTrackClips(cues, { fontKey, style, textColor, position = 
   const cueHtml = (cue, activeIndex) => {
     const words =
       Array.isArray(cue.words) && cue.words.length > 0
-        ? cue.words.map((w) => escapeHtml(w.text))
-        : escapeHtml(cue.text).split(/\s+/);
+        ? cue.words.map((w) => String(w.text))
+        : splitWords(cue.text);
     return applyCaptionSize(
       def.render(
         family,
         words
-          .map((word, i) => (i === activeIndex ? `<span style="${def.accent}">${word}</span>` : word))
-          .join(" "),
+          .map((raw, i) => {
+            const word = escapeHtml(raw.trim());
+            const gap = i ? wordGap(words[i - 1], raw) : "";
+            return gap + (i === activeIndex ? `<span style="${def.accent}">${word}</span>` : word);
+          })
+          .join(""),
         tc
       ),
       fontSize

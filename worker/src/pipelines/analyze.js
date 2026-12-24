@@ -1,17 +1,19 @@
 import { supabaseAdmin } from "../lib/supabase.js";
-import { setJobStatus, setProjectStatus, insertJobRow } from "../lib/jobs.js";
+import { setJobStatus, insertJobRow } from "../lib/jobs.js";
 import { detectViralClips } from "../lib/clipIntel.js";
 import { enqueuePipeline } from "../lib/queues.js";
 import { env } from "../lib/env.js";
+import { fontForText } from "../lib/captions.js";
+import { planCaptionMarks, spokenText } from "../lib/captionMarks.js";
 
 /**
  * Stage 3 — analyze.
  * Sends the transcript to z.ai (GLM), persists one `clips` row per suggested
  * segment, and enqueues a render job for each clip.
  *
- * Fallback: if ZAI_API_KEY is not configured (or the provider errors), evenly
- * spaced sample clips are created so the rest of the pipeline (trim →
- * render → storage) remains testable end-to-end.
+ * If the AI can't pick clips, the project fails and its credits go back. It
+ * never invents clips: evenly spaced cuts with made-up scores look like a
+ * result and cost the user money.
  */
 /** User-chosen clip-count tier → upper bound handed to viral selection. */
 const CLIP_COUNT_MAX = { "1-5": 5, "6-10": 10, "11-15": 15 };
@@ -29,7 +31,8 @@ export async function processAnalyze(job) {
          style_prefs, niche,
          caption_style, caption_font, caption_color, caption_stroke,
          caption_stroke_color, caption_stroke_size, caption_shadow,
-         caption_shadow_color, caption_shadow_size, video_fit, video_background_blur`
+         caption_shadow_color, caption_shadow_size, caption_highlight, caption_emoji,
+         video_fit, video_background_blur`
       )
       .eq("id", projectId)
       .single();
@@ -54,20 +57,26 @@ export async function processAnalyze(job) {
       video_background_blur: project.video_background_blur ?? true,
     };
 
+    if (project.transcript_json.language === "th") {
+      captionDefaults.caption_font = fontForText(captionDefaults.caption_font, project.transcript_json.transcript);
+    }
+
     const durationSeconds = Number(project.duration_seconds ?? 0);
     const clipLengthPref = project.clip_length_pref ?? "ai_optimized";
 
-    // Diagnosability: when this stage degrades to placeholder sample clips
-    // (their scores are the evenly spaced 60/65/70/… the dashboard shows),
-    // the cause must be visible in the logs without spelunking. A missing
-    // ZAI_API_KEY is the most common reason; provider truncation/rate
-    // limits are the rest — chatComplete now reports both loudly.
-    console.log(
-      `[analyze] clip intelligence via ${env.zaiModel} @ ${env.zaiBaseUrl}` +
-        (env.zaiApiKey
-          ? ""
-          : " — ZAI_API_KEY IS NOT SET: every video will get placeholder sample clips until it is configured")
-    );
+    // An earlier try got as far as saving clips: finish that, don't pick again.
+    const earlier = await clipsWithoutRender(projectId);
+    if (earlier) {
+      await queueRenders(projectId, earlier);
+      await setJobStatus(jobRowId, "completed");
+      job.log(`Queued ${earlier.length} clips saved by an earlier try`);
+      return { projectId, clipIds: earlier };
+    }
+
+    if (!env.zaiApiKey) {
+      throw pickingError("ZAI_API_KEY is not configured", { retry: false });
+    }
+    console.log(`[analyze] clip intelligence via ${env.zaiModel} @ ${env.zaiBaseUrl}`);
 
     let suggestions;
     try {
@@ -77,40 +86,37 @@ export async function processAnalyze(job) {
         maxClips: CLIP_COUNT_MAX[project.clip_count_tier] ?? env.maxClips,
         clipLengthPref,
         stylePrefs: project.style_prefs ?? [],
-          niche: project.niche && project.niche !== "auto" ? project.niche : null,
+        niche: project.niche && project.niche !== "auto" ? project.niche : null,
       });
     } catch (err) {
-      // One retry — long-transcript calls occasionally time out or return
-      // malformed JSON, and a second attempt usually succeeds.
-      job.log(`AI viral selection failed (${err.message}) — retrying once`);
-      try {
-        suggestions = await detectViralClips({
-          transcriptJson: project.transcript_json,
-          durationSeconds,
-          maxClips: CLIP_COUNT_MAX[project.clip_count_tier] ?? env.maxClips,
-          clipLengthPref,
-          stylePrefs: project.style_prefs ?? [],
-          niche: project.niche && project.niche !== "auto" ? project.niche : null,
+      const why = err.message;
+      job.log(`Clip picking failed: ${why}`);
+      // err.diagnostics means the AI answered and nothing passed. If it also
+      // choked on some of the calls, that verdict is only half a verdict.
+      const judged = err.diagnostics;
+      if (judged && judged.judgeErrors.length === 0 && judged.finderErrors.length === 0) {
+        throw pickingError(why, {
+          retry: false,
+          userMessage: "We went through the whole video and didn't find a moment strong enough to stand alone as a clip.",
         });
-      } catch (retryErr) {
-        // AI selection is an enhancement, not a hard dependency — a missing,
-        // unfunded, or erroring provider must not fail an otherwise complete
-        // pipeline. Sample clips keep render/finalize productive.
-        job.log(`AI viral selection failed twice (${retryErr.message}) — falling back to sample clips`);
-        suggestions = buildSampleClips(
-          durationSeconds,
-          clipLengthPref,
-          CLIP_COUNT_MAX[project.clip_count_tier] ?? env.maxClips,
-          retryErr.message
-        );
       }
+      throw pickingError(why); // the queue tries again, twice
     }
 
     // Persist clip rows. Fetch the owner once — the per-insert lookup was an
     // N+1 (one extra DB round trip per clip on the smallest CPU tier).
+    const marks = await planCaptionMarks(
+      suggestions.map((s) => ({ text: spokenText(project.transcript_json, s.start, s.end, s.intel_json?.edit?.segments) })),
+      {
+        // Projects made before these switches existed have neither field.
+        highlight: project.caption_highlight ?? true,
+        emoji: project.caption_emoji ?? true,
+        log: (msg) => job.log(msg),
+      }
+    );
     const clipRows = [];
     const projectUserId = await getProjectUser(projectId);
-    for (const suggestion of suggestions) {
+    for (const [i, suggestion] of suggestions.entries()) {
       // Multi-moment clips: surface the merge on the dashboard — the edit
       // list's scene count is how many distinct moments the clip is built
       // from (1 = contiguous, >1 = the scout merged moments together).
@@ -140,6 +146,7 @@ export async function processAnalyze(job) {
           render_provider: null,
           shotstack_render_id: null,
           render_submitted_at: null,
+          caption_marks: marks[i],
           ...captionDefaults,
         })
         .select("id")
@@ -148,20 +155,52 @@ export async function processAnalyze(job) {
       clipRows.push(clipRow.id);
     }
 
-    // Enqueue a render job per clip
-    for (const clipId of clipRows) {
-      const renderJobRowId = await insertJobRow(projectId, "render", clipId);
-      await enqueuePipeline("render", { projectId, clipId, jobRowId: renderJobRowId });
-    }
+    await queueRenders(projectId, clipRows);
 
     await setJobStatus(jobRowId, "completed");
     job.log(`Created ${clipRows.length} clips`);
     return { projectId, clipIds: clipRows };
   } catch (error) {
-    await setJobStatus(jobRowId, "failed", error.message);
-    await setProjectStatus(projectId, "failed", error.message);
+    // The worker records the failure and returns the credits (src/index.js).
+    console.error(`[analyze ${projectId}] ${error.message}`);
     throw error;
   }
+}
+
+/** Enqueue a render job per clip. */
+async function queueRenders(projectId, clipIds) {
+  for (const clipId of clipIds) {
+    const jobRowId = await insertJobRow(projectId, "render", clipId);
+    try {
+      await enqueuePipeline("render", { projectId, clipId, jobRowId });
+    } catch (err) {
+      await setJobStatus(jobRowId, "failed", err.message); // the next try queues this clip again
+      throw err;
+    }
+  }
+}
+
+/** Saved clips that have no render job yet, or null when no clip was saved. */
+async function clipsWithoutRender(projectId) {
+  const { data: clips, error } = await supabaseAdmin.from("clips").select("id").eq("project_id", projectId);
+  if (error) throw error;
+  if (!clips?.length) return null;
+  const { data: jobs, error: jobsError } = await supabaseAdmin
+    .from("jobs")
+    .select("clip_id, status")
+    .eq("project_id", projectId)
+    .eq("job_type", "render");
+  if (jobsError) throw jobsError;
+  const queued = new Set((jobs ?? []).filter((j) => j.status !== "failed").map((j) => j.clip_id));
+  return clips.map((c) => c.id).filter((id) => !queued.has(id));
+}
+
+/** The technical reason goes to the job and the logs, the plain one to the user. */
+function pickingError(reason, { retry = true, userMessage } = {}) {
+  const err = new Error(`AI clip picking failed: ${reason}`);
+  err.userMessage = userMessage ?? "The AI couldn't pick clips from this video, so no clips were made.";
+  err.unrecoverable = !retry;
+  return err;
 }
 
 async function getProjectUser(projectId) {
@@ -171,40 +210,4 @@ async function getProjectUser(projectId) {
     .eq("id", projectId)
     .single();
   return data?.user_id;
-}
-
-const SAMPLE_CLIP_LENGTHS = {
-  "10-14": 12,
-  "15-30": 25,
-  "31-45": 40,
-  "60+": 70,
-  ai_optimized: 35,
-};
-
-function buildSampleClips(durationSeconds, clipLengthPref = "ai_optimized", count = 3, failureReason = "") {
-  const total = durationSeconds > 0 ? durationSeconds : 600;
-  const len = SAMPLE_CLIP_LENGTHS[clipLengthPref] ?? 35;
-  const margin = Math.min(30, total * 0.1);
-  const usable = total - 2 * margin - len;
-  const windows = [];
-  for (let i = 0; i < count; i++) {
-    const start = margin + (count === 1 ? usable / 2 : (usable * i) / (count - 1));
-    const end = start + len;
-    if (end <= total && end > start) windows.push([start, end]);
-  }
-  return windows
-    .map(([start, end], i) => ({
-      start,
-      end,
-      title: `Sample highlight ${i + 1}`,
-      hook: "AI selection unavailable — evenly spaced placeholder highlight.",
-      virality_score: 60 + i * 5,
-      // The reason field is the only place a dashboard user can see WHY the
-      // AI did not run — carry the real provider error, not a generic label.
-      reason:
-        "Placeholder clip — the AI did not analyze this video" +
-        (failureReason ? ` (cause: ${failureReason})` : "") +
-        ". Check the worker logs and the ZAI_API_KEY configuration.",
-      hashtags: ["clipforge", "highlights"],
-    }));
 }

@@ -30,6 +30,9 @@ export interface CaptionStyleValue {
   video_reframe: "auto" | "off";
   /** Show the AI's on-screen hook in the first seconds of every clip. */
   show_hook: boolean;
+  /** Let the AI pick keywords to color, and add emoji over the captions. */
+  caption_highlight: boolean;
+  caption_emoji: boolean;
 }
 
 export const DEFAULT_CAPTION_STYLE: CaptionStyleValue = {
@@ -46,6 +49,8 @@ export const DEFAULT_CAPTION_STYLE: CaptionStyleValue = {
   video_background_blur: true,
   video_reframe: "auto",
   show_hook: true,
+  caption_highlight: true,
+  caption_emoji: true,
 };
 
 const VIDEO_FIT_OPTIONS: { key: VideoFit; label: string; description: string }[] = [
@@ -99,6 +104,8 @@ export function CaptionStyleControls({
     video_background_blur: blur,
     video_reframe: reframe,
     show_hook: showHook,
+    caption_highlight: highlight,
+    caption_emoji: emoji,
   } = value;
   const customColor = textColor.toLowerCase() !== "#ffffff";
 
@@ -165,6 +172,33 @@ export function CaptionStyleControls({
             Hook text
           </Label>
           <span className="text-muted-foreground">opens every clip; timing is set in the editor</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          <span className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              id="caption-highlight"
+              checked={highlight}
+              onChange={(e) => onChange({ caption_highlight: e.target.checked })}
+              className="h-3.5 w-3.5 accent-[var(--primary)]"
+            />
+            <Label htmlFor="caption-highlight" className="text-xs font-medium">
+              Color the key words
+            </Label>
+          </span>
+          <span className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              id="caption-emoji"
+              checked={emoji}
+              onChange={(e) => onChange({ caption_emoji: e.target.checked })}
+              className="h-3.5 w-3.5 accent-[var(--primary)]"
+            />
+            <Label htmlFor="caption-emoji" className="text-xs font-medium">
+              Add emoji
+            </Label>
+          </span>
+          <span>picked by AI, change them in the editor</span>
         </div>
       </div>
 

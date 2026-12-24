@@ -1,3 +1,4 @@
+import type { CaptionMark } from "./caption-text";
 import type { HookStyle } from "./hook";
 
 export type Plan = "free" | "pro" | "business";
@@ -61,6 +62,10 @@ export interface Project {
   video_reframe?: "auto" | "off";
   /** Show the AI's on-screen hook in each clip's opening seconds. */
   show_hook?: boolean;
+  /** Language spoken in the video; "auto" = detected. */
+  language?: string;
+  caption_highlight?: boolean;
+  caption_emoji?: boolean;
   clips?: Clip[];
 }
 
@@ -180,6 +185,8 @@ export interface Clip {
   hook_style?: Partial<HookStyle> | null;
   /** Where the last render put an automatically placed hook, % of the canvas height. */
   hook_auto_y?: number | null;
+  /** Keywords drawn in color and the emoji shown with them; null = none picked. */
+  caption_marks?: CaptionMark[] | null;
   /** Vertical caption placement on the canvas. */
   caption_position?: "top" | "middle" | "bottom";
   /** Explicit caption font size in px; 0/undefined = template default. */
@@ -234,6 +241,8 @@ export interface Job {
   job_type: JobType;
   status: JobStatus;
   error_message: string | null;
+  /** Set while the job waits for the free transcription allowance to reset. */
+  waiting_until?: string | null;
   created_at: string;
   updated_at: string;
 }

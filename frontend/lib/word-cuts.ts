@@ -7,6 +7,7 @@
  * same words from a caption as the finished clip does. worker/test/
  * word-cuts.test.mjs runs both against each other.
  */
+import { joinWords, NO_SPACES_RE, splitWords } from "./caption-text.ts";
 import type { SrtCue } from "./srt-client";
 
 export type Range = { start: number; end: number };
@@ -23,8 +24,8 @@ export function wordsInWindow(
   winEnd: number
 ): SpokenWord[] {
   return (words ?? [])
-    .map((w) => ({ word: String(w.word ?? "").trim(), start: Number(w.start), end: Number(w.end) }))
-    .filter((w) => w.word && w.end >= w.start)
+    .map((w) => ({ word: String(w.word ?? ""), start: Number(w.start), end: Number(w.end) }))
+    .filter((w) => w.word.trim() && w.end >= w.start)
     // The middle decides, so a word on the window's edge belongs to one side.
     .filter((w) => mid(w) >= winStart && mid(w) < winEnd);
 }
@@ -108,22 +109,6 @@ export function subtractRange(cuts: Range[], gone: Range): Range[] {
 
 // ---------------------------------------------------------------- captions
 
-/** Scripts written without spaces between words. */
-const NO_SPACES_RE = new RegExp(
-  "[\\p{Script=Thai}\\p{Script=Lao}\\p{Script=Khmer}\\p{Script=Myanmar}\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}]",
-  "u"
-);
-type Segmenter = { segment(text: string): Iterable<{ segment: string; isWordLike?: boolean }> };
-let segmenter: Segmenter | null | undefined;
-function wordSegmenter(): Segmenter | null {
-  // Missing only in browsers from before 2024: the caption then moves as one.
-  if (segmenter === undefined) {
-    const Ctor = (Intl as unknown as { Segmenter?: new (l: string, o: object) => Segmenter }).Segmenter;
-    segmenter = Ctor ? new Ctor("th", { granularity: "word" }) : null;
-  }
-  return segmenter;
-}
-
 const NOT_LETTERS_RE = new RegExp("[^\\p{L}\\p{M}\\p{N}']", "gu");
 const matchKey = (s: string) => s.toLowerCase().replace(NOT_LETTERS_RE, "");
 type Keyed = Range & { key: string };
@@ -146,6 +131,9 @@ function matchWords(text: string, transcript: Keyed[], cursor: number, to: numbe
     return null;
   };
   for (const token of text.trim().split(/\s+/).filter(Boolean)) {
+    // A phrase ended here: its last word keeps the space (see caption-text.ts).
+    const last = out[out.length - 1];
+    if (last && NO_SPACES_RE.test(token.charAt(0)) && NO_SPACES_RE.test(last.word.charAt(last.word.length - 1))) last.word += " ";
     if (!NO_SPACES_RE.test(token)) {
       const key = matchKey(token);
       out.push({ word: token, hit: find((k) => k === key) });
@@ -155,11 +143,7 @@ function matchWords(text: string, transcript: Keyed[], cursor: number, to: numbe
     while (rest) {
       const now = rest;
       const hit = find((k) => now.toLowerCase().startsWith(k));
-      let size = hit == null ? rest.length : transcript[hit].key.length;
-      if (hit == null) {
-        const parts = wordSegmenter()?.segment(rest);
-        if (parts) size = Array.from(parts)[0].segment.length;
-      }
+      let size = hit == null ? splitWords(rest)[0].length : transcript[hit].key.length;
       // Punctuation stays with the word before it.
       while (size < rest.length && !matchKey(rest[size])) size++;
       out.push({ word: rest.slice(0, size), hit });
@@ -256,11 +240,12 @@ export function withoutCutWords(cue: SrtCue, cuts: Range[]): SrtCue | null {
   let text = "";
   let at = 0;
   for (const w of words) {
-    const i = cue.text.indexOf(w.word, at);
-    if (i < 0) return { ...cue, words: kept, text: kept.map((k) => k.word).join(" ") };
+    const word = w.word.trim(); // its phrase space stays in the text
+    const i = cue.text.indexOf(word, at);
+    if (i < 0) return { ...cue, words: kept, text: joinWords(kept.map((k) => k.word)) };
     text += cue.text.slice(at, i);
-    if (kept.includes(w)) text += w.word;
-    at = i + w.word.length;
+    if (kept.includes(w)) text += word;
+    at = i + word.length;
   }
   return { ...cue, words: kept, text: (text + cue.text.slice(at)).replace(/\s+/g, " ").trim() };
 }
