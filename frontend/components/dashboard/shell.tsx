@@ -43,7 +43,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { createClient } from "@/lib/supabase/client";
-import { isAdminEmail } from "@/lib/admin";
 import { cn } from "@/lib/utils";
 
 type NavItem = { label: string; href: string; icon: LucideIcon };
@@ -81,6 +80,8 @@ export interface ShellUser {
   email: string;
   displayName: string;
   avatarUrl: string | null;
+  /** Shows the Admin link. The API does the real check. */
+  admin?: boolean;
 }
 
 export interface ShellProfile {
@@ -256,7 +257,7 @@ export function DashboardShell({
   const pathname = usePathname();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
-  const isAdmin = isAdminEmail(user.email);
+  const isAdmin = Boolean(user.admin);
   // Unknown while loading: hide the Upgrade link rather than flash it at Pro users.
   const isFree = !profile.loading && (profile.plan || "free").toLowerCase() === "free";
 

@@ -155,7 +155,12 @@ export async function requireAuth(req, res, next) {
   }
 
   const uid = decoded.uid;
-  const email = (decoded.email ?? "").toLowerCase();
+  let email = (decoded.email ?? "").toLowerCase();
+  // Anyone can sign up with an address that isn't theirs, and admin rights hang
+  // on the address. So an allowlisted one counts for nothing until its owner
+  // has confirmed it (Google sign-in confirms it by itself).
+  const unconfirmedAdmin = decoded.email_verified !== true && env.adminEmails.includes(email);
+  if (unconfirmedAdmin) email = "";
 
   // Profile ensure + admin-claim sync are convenience work: a request must
   // never queue behind them. The whole block runs under one deadline — on
@@ -225,7 +230,7 @@ export async function requireAuth(req, res, next) {
     console.error("[auth] profile sync failed:", e.message);
   }
 
-  req.user = { id: uid, email };
+  req.user = { id: uid, email, unconfirmedAdmin };
   // Any write by this user drops their cached API responses, before and
   // after the handler runs, so they never read back their own stale data.
   if (req.method !== "GET" && req.method !== "HEAD" && req.method !== "OPTIONS") {

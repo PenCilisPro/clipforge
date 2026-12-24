@@ -34,7 +34,8 @@ RUN mkdir -p /tmp/clipforge
 ENV FFMPEG_PATH_OVERRIDE=/usr/bin/ffmpeg \
     FFPROBE_PATH_OVERRIDE=/usr/bin/ffprobe
 # Heap limits are per Node process (API and worker). Source-sized media stays streamed, and local video re-encoding is no longer used for clip renders.
-ENV NODE_OPTIONS=--max-old-space-size=128
+ENV NODE_OPTIONS=--max-old-space-size=128 \
+    NODE_ENV=production
 EXPOSE 4000 6379
 # start.sh daemonizes redis, supervises the worker and execs the API.
 # (An inline `redis && node worker & exec api` CMD once left redis in the

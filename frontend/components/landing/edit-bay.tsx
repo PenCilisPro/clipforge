@@ -9,7 +9,7 @@ import { PlatformIcon, type Platform } from "@/components/landing/platform-icons
  * Always dark, like the real clip editor.
  */
 
-const SOURCE_SECONDS = 3767; // 1:02:47
+export const SOURCE_SECONDS = 3767; // 1:02:47
 
 type Moment = {
   n: number;
@@ -60,7 +60,7 @@ export const MOMENTS: Moment[] = [
     spoken: 3,
     image: "studioWide",
     // A tighter punch-in on the host, like a real reframed clip.
-    crop: "crop=focalpoint&fp-x=0.45&fp-y=0.35&fp-z=1.7",
+    crop: "crop=focalpoint&fp-x=0.31&fp-y=0.35&fp-z=1.7",
     platform: "shorts",
     when: "Thu 17:00",
   },
@@ -107,6 +107,16 @@ export function Caption({
         </span>
       ))}
     </p>
+  );
+}
+
+/** Dims everything beside a 9:16 crop box. Goes inside the box and moves with it. */
+export function CropShade() {
+  return (
+    <>
+      <span className="absolute -inset-y-0.5 right-[calc(100%+2px)] w-[320%] bg-black/60" />
+      <span className="absolute -inset-y-0.5 left-[calc(100%+2px)] w-[320%] bg-black/60" />
+    </>
   );
 }
 

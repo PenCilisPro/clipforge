@@ -115,7 +115,7 @@ export async function finalizeClip({ projectId, clipId, renderUrl, jobRowId = nu
     .select("raw_clip_path")
     .eq("id", clipId)
     .single();
-  if (rawClip?.raw_clip_path) {
+  if (rawClip?.raw_clip_path?.startsWith(`${clip.user_id}/`)) {
     try {
       await r2Remove([`clips/${rawClip.raw_clip_path}`]);
     } catch {

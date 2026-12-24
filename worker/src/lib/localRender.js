@@ -7,6 +7,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import http from "node:http";
 import { Readable } from "node:stream";
+import { MEDIA_ONLY } from "./ffmpeg.js";
 
 /**
  * Local render provider — ffmpeg runs on the worker itself.
@@ -48,6 +49,7 @@ const RENDER_THREADS = Math.max(1, Number(process.env.RENDER_THREADS) || 1);
 // long source for its whole duration. Same pattern extractRawPcm already
 // uses for the transcription extraction.
 const REMOTE_INPUT_FLAGS = [
+  ...MEDIA_ONLY,
   "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "10",
 ];
 
@@ -1124,7 +1126,7 @@ for (const b of broll) inputs.push("-ss", fmt(Math.max(0, Number(b.start))), ...
   const useMusic = withMusic && musicTrack?.url;
   if (useMusic) {
     musicInput = 1 + broll.length + (watermarkInput != null ? 1 : 0);
-    inputs.push("-stream_loop", "-1", "-i", String(musicTrack.url));
+    inputs.push("-stream_loop", "-1", ...MEDIA_ONLY, "-i", String(musicTrack.url));
   }
 
   const graphFileRel = `graph-${path.basename(outputRel, ".mp4")}.txt`;
