@@ -39,6 +39,7 @@ import {
   RotateCcw,
   RotateCw,
   Scissors,
+  ScrollText,
   Search,
   SkipBack,
   SkipForward,
@@ -76,8 +77,18 @@ import {
   type HookStyle,
 } from "@/lib/hook";
 import { cn, uuid } from "@/lib/utils";
+import {
+  cutForWords,
+  restoreForWords,
+  subtractRange,
+  timeCues,
+  withoutCutWords,
+  wordsInWindow,
+  type Range,
+} from "@/lib/word-cuts";
 import { ClipTimeline } from "@/components/dashboard/clip-timeline";
 import { ColorPicker } from "@/components/dashboard/color-picker";
+import { TranscriptPanel } from "@/components/dashboard/transcript-panel";
 import { useFilmstrip } from "@/components/dashboard/use-filmstrip";
 import {
   SAFE_ZONE_OPTIONS,
@@ -86,7 +97,7 @@ import {
 } from "@/components/dashboard/safe-zone-overlay";
 import { PlatformIcon } from "@/components/landing/platform-icons";
 
-type Tab = "frame" | "text" | "brand" | "music";
+type Tab = "words" | "frame" | "text" | "brand" | "music";
 type CaptionPosition = "top" | "middle" | "bottom";
 type OutputAspect = "9:16" | "16:9" | "1:1";
 
@@ -229,10 +240,9 @@ function CollapsibleSection({ title, children }: { title: string; children: Reac
   );
 }
 
-type Range = { start: number; end: number };
-
-/** Removed material inside [winStart, winEnd] given the kept ranges. */
-function gapsFromSegments(segs: unknown, winStart: number, winEnd: number): Range[] {
+/** Removed material inside [winStart, winEnd] given the kept ranges. `min` =
+ *  the shortest gap that counts as a cut (mirrors the worker's sanitizeSegments). */
+function gapsFromSegments(segs: unknown, winStart: number, winEnd: number, min: number): Range[] {
   if (!Array.isArray(segs) || segs.length === 0) return [];
   const ranges = (segs as { start?: unknown; end?: unknown }[])
     .map((r) => ({ start: Number(r?.start), end: Number(r?.end) }))
@@ -244,10 +254,10 @@ function gapsFromSegments(segs: unknown, winStart: number, winEnd: number): Rang
   for (const r of ranges) {
     const st = Math.min(winEnd, Math.max(winStart, r.start));
     const en = Math.min(winEnd, Math.max(winStart, r.end));
-    if (st > cursor + 0.35) gaps.push({ start: cursor, end: Math.min(st, winEnd) });
+    if (st > cursor + min) gaps.push({ start: cursor, end: Math.min(st, winEnd) });
     cursor = Math.max(cursor, en);
   }
-  if (cursor < winEnd - 0.35) gaps.push({ start: cursor, end: winEnd });
+  if (cursor < winEnd - min) gaps.push({ start: cursor, end: winEnd });
   return gaps;
 }
 
@@ -275,6 +285,7 @@ function withCueText(cue: SrtCue, text: string): SrtCue {
 }
 
 const RAIL: { key: Tab; label: string; title: string; icon: LucideIcon }[] = [
+  { key: "words", label: "Words", title: "Edit by words", icon: ScrollText },
   { key: "frame", label: "Frame", title: "Frame and canvas", icon: FrameIcon },
   { key: "text", label: "Text", title: "Captions and text", icon: TypeIcon },
   { key: "music", label: "Audio", title: "Music", icon: MusicIcon },
@@ -644,7 +655,8 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
           gapsFromSegments(
             (found as any).segments ?? (found as any).intel_json?.edit?.segments,
             Number(found.start_time),
-            Number(found.end_time)
+            Number(found.end_time),
+            (found as any).segments ? 0.03 : 0.5
           )
         );
         setCutPoints([]);
@@ -865,9 +877,10 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
       video.currentTime = start;
       t = start;
     }
-    // Jump over AI-cut material so the preview matches the exported clip.
-    const skipped = skipOutOfCut(t);
-    if (skipped !== t) {
+    // Jump over cut material so the preview matches the exported clip.
+    let skipped = skipOutOfCut(t);
+    if (skipped >= end - 0.02) skipped = skipOutOfCut(start); // the ending was cut: loop
+    if (skipped !== t && !video.seeking) {
       video.currentTime = skipped;
       t = skipped;
     }
@@ -875,13 +888,20 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
     setPlayheadSource(clamp(t, start, end));
   };
 
-  const videoRefCallback = (el: HTMLVideoElement | null) => {
-    videoRef.current = el;
-    if (el) {
-      // (re)bind on every element swap — old listeners die with the old node
-      el.addEventListener("timeupdate", handleTimeUpdate);
-    }
-  };
+  // timeupdate fires about 4 times a second, long enough to hear a deleted
+  // word. While playing, look for the next cut on every frame instead.
+  useEffect(() => {
+    if (!playing) return;
+    let raf = 0;
+    const watch = () => {
+      const video = videoRef.current;
+      if (video && !video.seeking && skipOutOfCut(video.currentTime) !== video.currentTime) handleTimeUpdate();
+      raf = requestAnimationFrame(watch);
+    };
+    raf = requestAnimationFrame(watch);
+    return () => cancelAnimationFrame(raf);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playing]);
 
   const scrub = useCallback(
     (t: number) => {
@@ -894,7 +914,12 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
     [startTime, endTime, clipDuration]
   );
 
+  // The captions as they were when a trim drag began: they are timed from the
+  // clip's start, so moving that start has to move them too.
+  const trimFromRef = useRef<{ start: number; cues: SrtCue[]; overlays: TextOverlay[] } | null>(null);
   const trim = useCallback((start: number, end: number) => {
+    const from = trimFromRef.current;
+    if (from) shiftClipLocal(start - from.start, from);
     setStartTime(start);
     setEndTime(end);
     setPlayheadSource((prev) => clamp(prev, start, end));
@@ -1403,7 +1428,7 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
   // ---------- Caption ops ----------
   function updateActiveCue(text: string) {
     if (!activeCue) return;
-    setCues((prev) => prev.map((c) => (c.id === activeCue.id ? withCueText(c, text) : c)));
+    setCues((prev) => prev.map((c) => (c.id === activeCue.id ? withCueText(activeCue, text) : c)));
     setResetSrt(false);
   }
 
@@ -1456,9 +1481,9 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
   }
 
   /** Shift clip-relative cues/overlays when the clip start moves by delta. */
-  function shiftClipLocal(delta: number) {
-    setCues((prev) =>
-      prev
+  function shiftClipLocal(delta: number, from = { cues, overlays }) {
+    setCues(
+      from.cues
         .map((c) => ({
           ...c,
           start: Math.max(0, c.start - delta),
@@ -1467,8 +1492,8 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
         }))
         .filter((c) => c.end > 0.05)
     );
-    setOverlays((prev) =>
-      prev.map((o) =>
+    setOverlays(
+      from.overlays.map((o) =>
         o.start != null && o.end != null
           ? { ...o, start: Math.max(0, o.start - delta), end: Math.max(0.2, o.end - delta) }
           : o
@@ -1516,6 +1541,40 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
         if (r.end - range.end > 0.05) parts.push({ start: range.end, end: r.end });
         return parts;
       })
+    );
+  }
+
+  // ---------- Edit by words ----------
+  const spokenWords = useMemo(
+    () => wordsInWindow(project?.transcript_json?.words, startTime, endTime),
+    [project?.transcript_json, startTime, endTime]
+  );
+
+  /** Cut the video under words[from..to]. */
+  function deleteWords(from: number, to: number): boolean {
+    const next = normalizeRanges(
+      [...removedRanges, cutForWords(spokenWords, from, to, removedGaps, startTime, endTime)],
+      startTime,
+      endTime
+    );
+    const left = endTime - startTime - next.reduce((sum, r) => sum + (r.end - r.start), 0);
+    if (left < MIN_CLIP_SECONDS) {
+      toast.error("A clip needs at least 3 seconds left");
+      return false;
+    }
+    if (next.length >= 200) {
+      toast.error("That is the most cuts one clip can have");
+      return false;
+    }
+    pushHistory();
+    setRemovedRanges(next);
+    return true;
+  }
+
+  function restoreWords(from: number, to: number) {
+    pushHistory();
+    setRemovedRanges(
+      subtractRange(removedGaps, restoreForWords(spokenWords, from, to, removedGaps, startTime, endTime))
     );
   }
 
@@ -1574,7 +1633,7 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
       toast.error("No caption at the playhead");
       return;
     }
-    const sorted = [...cues].sort((a, b) => a.start - b.start);
+    const sorted = [...shownCues].sort((a, b) => a.start - b.start);
     const next = sorted[sorted.findIndex((x) => x.id === c.id) + 1];
     if (!next) {
       toast.error("This is the last caption — nothing to merge with");
@@ -1605,7 +1664,7 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
     const id = editingCueId;
     setEditingCueId(null);
     if (!id) return;
-    const cue = cues.find((c) => c.id === id);
+    const cue = shownCues.find((c) => c.id === id);
     const value = text.replace(/\s+/g, " ").trim().slice(0, 120);
     if (!cue || value === cue.text.trim()) return;
     if (!value) {
@@ -1613,7 +1672,7 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
       return;
     }
     pushHistory();
-    setCues((prev) => prev.map((c) => (c.id === id ? withCueText(c, value) : c)));
+    setCues((prev) => prev.map((c) => (c.id === id ? withCueText(cue, value) : c)));
     setResetSrt(false);
   }
 
@@ -1802,10 +1861,17 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
     return () => window.removeEventListener("pointerdown", onDocDown);
   }, []);
 
+  // The lines as the finished clip has them: timed word by word, without the
+  // words that were cut. `cues` keeps those words, so restoring brings them back.
+  const shownCues = useMemo(() => {
+    const cuts = removedGaps.map((g) => ({ start: g.start - startTime, end: g.end - startTime }));
+    return timeCues(cues, spokenWords, startTime).flatMap((c) => withoutCutWords(c, cuts) ?? []);
+  }, [cues, spokenWords, removedGaps, startTime]);
+
   const activeCue = useMemo(() => {
     const t = clipTime;
-    return cues.find((c) => t >= c.start - 0.05 && t <= c.end + 0.05) ?? null;
-  }, [cues, clipTime]);
+    return shownCues.find((c) => t >= c.start - 0.05 && t <= c.end + 0.05) ?? null;
+  }, [shownCues, clipTime]);
 
   // Editor-wide keyboard shortcuts (ignored while typing):
   //   S = split at playhead · Delete/Backspace = remove selected overlay,
@@ -1891,8 +1957,8 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
   // live caption overlay uses these; the caption editor keeps the original
   // lines so text edits stay per-line.
   const displayCues = useMemo(
-    () => (wordsPerCue > 0 ? regroupCuesForDisplay(cues, wordsPerCue) : cues),
-    [cues, wordsPerCue]
+    () => (wordsPerCue > 0 ? regroupCuesForDisplay(shownCues, wordsPerCue) : shownCues),
+    [shownCues, wordsPerCue]
   );
   const displayCue = useMemo(() => {
     if (wordsPerCue <= 0) return activeCue;
@@ -1911,7 +1977,7 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
   }, [musicTracks, musicQuery]);
 
   const fontDef = CAPTION_FONTS.find((f) => f.key === font) ?? CAPTION_FONTS[0];
-  const editingCue = editingCueId ? cues.find((c) => c.id === editingCueId) ?? null : null;
+  const editingCue = editingCueId ? shownCues.find((c) => c.id === editingCueId) ?? null : null;
 
   const selectedOverlay = overlays.find((o) => o.id === selectedOverlayId) ?? null;
 
@@ -1971,7 +2037,7 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
     if (!cue) return;
     const mid = Math.min(cue.start + 0.06, (cue.start + cue.end) / 2);
     scrub(startTime + mid);
-    const line = cues.find((c) => mid >= c.start - 0.05 && mid <= c.end + 0.05) ?? null;
+    const line = shownCues.find((c) => mid >= c.start - 0.05 && mid <= c.end + 0.05) ?? null;
     editCaptionInPlace(line);
   }
 
@@ -2066,7 +2132,7 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
           <div className="hidden min-w-0 items-center gap-1.5 text-xs text-zinc-400 lg:flex">
             <span className="max-w-56 truncate">{sourceName}</span>
             <span aria-hidden>·</span>
-            <span className="tabular-nums">{formatShort(clipDuration)}</span>
+            <span className="tabular-nums">{formatShort(keptDuration)}</span>
             <span aria-hidden>·</span>
             <Link
               href={`/dashboard/projects/${projectId}`}
@@ -2149,8 +2215,22 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
               snapshots the pre-change state (deduped inside pushHistory). */}
           <div
             className="min-h-0 flex-1 overflow-y-auto px-4 py-4"
-            onPointerDownCapture={pushHistory}
+            onPointerDownCapture={tab === "words" ? undefined : pushHistory}
           >
+            {tab === "words" && (
+              <TranscriptPanel
+                words={spokenWords}
+                cuts={removedGaps}
+                clipStart={startTime}
+                keptSeconds={keptDuration}
+                playing={playing}
+                playhead={playheadSource}
+                videoRef={videoRef}
+                onSeek={scrub}
+                onDelete={deleteWords}
+                onRestore={restoreWords}
+              />
+            )}
             {tab === "frame" && (
               <div className="space-y-5">
                 <div>
@@ -3337,7 +3417,7 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
                     />
                   )}
                   <video
-                    ref={videoRefCallback}
+                    ref={videoRef}
                     src={previewSrc}
                     playsInline
                     className={cn(
@@ -3365,6 +3445,7 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
                     onLoadedMetadata={(e) => {
                       e.currentTarget.currentTime = startTime;
                     }}
+                    onTimeUpdate={handleTimeUpdate}
                     onPlay={() => setPlaying(true)}
                     onPause={() => setPlaying(false)}
                     onPointerDown={onVideoPointerDown}
@@ -3861,7 +3942,10 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
           runway={120}
           playhead={clipTime}
           onTrim={(s, e) => trim(s + startTime, e + startTime)}
-          onTrimStart={pushHistory}
+          onTrimStart={() => {
+            pushHistory();
+            trimFromRef.current = { start: startTime, cues, overlays };
+          }}
           onScrub={(t) => scrub(t + startTime)}
           pxPerSec={zoom}
           maxDuration={sourceDuration - startTime || undefined}

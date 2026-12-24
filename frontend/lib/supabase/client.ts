@@ -492,6 +492,8 @@ function createClient() {
       },
 
       async signOut() {
+        // Imported here because it needs this client itself (through lib/api).
+        await import("@/lib/alerts").then((m) => m.turnOffAlerts()).catch(() => {});
         await fbSignOut(auth);
         return { error: null };
       },

@@ -9,6 +9,12 @@ const connection = new IORedis(env.redisUrl, {
 
 export const pipelineQueue = new Queue("clipforge-pipeline", { connection });
 export const publishingQueue = new Queue("clipforge-publishing", { connection });
+// Apart from the pipeline, so an alert never waits behind a long render.
+const alertsQueue = new Queue("clipforge-alerts", { connection });
+
+export async function enqueueAlert(name, data) {
+  return alertsQueue.add(name, data, { removeOnComplete: true, removeOnFail: 100 });
+}
 
 /**
  * Enqueue a pipeline stage. `jobRowId` links the BullMQ job to the row in the

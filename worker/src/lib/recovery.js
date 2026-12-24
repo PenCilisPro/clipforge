@@ -6,6 +6,7 @@ import { supabaseAdmin } from "./supabase.js";
 import { insertJobRow, setJobStatus, setProjectStatus, reconcileProjectDone } from "./jobs.js";
 import { getRender } from "./renderProvider.js";
 import { quotaBreakerOpen } from "./quota.js";
+import { alertProject } from "./alerts.js";
 
 /**
  * Queue recovery. Redis here is ephemeral (in-container, wiped on every
@@ -169,6 +170,7 @@ async function resumeStrandedPipelines() {
           "Processing was interrupted by a server restart — please create the project again."
         );
         console.log(`[recovery] failed stranded >24h pipeline job ${job.id}`);
+        await alertProject(job.project_id);
         continue;
       }
       await queue.add(
@@ -212,6 +214,7 @@ async function failLostWebhookRenders() {
       .eq("id", clip.id)
       .eq("status", "rendering"); // guard: don't clobber a webhook landing mid-check
     await reconcileProjectDone(clip.project_id);
+    await alertProject(clip.project_id);
   }
   console.log(`[recovery] marked ${clips.length} lost-webhook render(s) as failed`);
 }
@@ -264,6 +267,7 @@ async function pollSubmittedRenders() {
         .eq("id", clip.id)
         .eq("status", "rendering");
       await reconcileProjectDone(clip.project_id);
+      await alertProject(clip.project_id);
     }
     // otherwise still queued/rendering at the provider — nothing to do yet
   }

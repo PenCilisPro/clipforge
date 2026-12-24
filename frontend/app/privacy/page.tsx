@@ -13,6 +13,10 @@ const PROCESSORS: { name: string; purpose: string }[] = [
   { name: "Cloudflare (R2, Stream)", purpose: "storing source videos and clips, video playback" },
   { name: "Vercel", purpose: "hosting the website" },
   { name: "Northflank", purpose: "hosting our API and processing workers" },
+  {
+    name: "Your browser's notification service (Google, Apple, Mozilla or Microsoft)",
+    purpose: "delivering alerts, encrypted, if you turn them on",
+  },
   { name: "RapidAPI video downloader", purpose: "fetching a video from a link you paste" },
   { name: "z.ai", purpose: "AI analysis of transcripts to suggest clips, B-roll and music" },
   { name: "Creatomate, Shotstack, Modal", purpose: "rendering clips" },
@@ -53,6 +57,11 @@ export default function PrivacyPage() {
             <strong className="text-foreground">Usage and billing data:</strong> projects, credit
             usage, plan, upgrade requests, and feedback you send us (including screenshots you
             attach).
+          </li>
+          <li>
+            <strong className="text-foreground">Alerts:</strong> if you turn them on, the address
+            your browser gives us for sending them. We delete it when you turn alerts off or sign
+            out.
           </li>
           <li>
             <strong className="text-foreground">Technical data:</strong> IP address, browser and

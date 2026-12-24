@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { AlertsCard } from "@/components/dashboard/alerts";
 import { DeleteAccountCard } from "@/components/dashboard/delete-account-card";
 import { useDashboardSession } from "@/components/dashboard/session-context";
 
@@ -183,6 +184,8 @@ export default function SettingsPage() {
           </div>
         </CardContent>
       </Card>
+
+      <AlertsCard />
 
       <DeleteAccountCard />
     </Reveal>
