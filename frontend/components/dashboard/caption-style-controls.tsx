@@ -26,6 +26,10 @@ export interface CaptionStyleValue {
   video_fit: VideoFit;
   /** With video_fit "contain": blurred zoomed background instead of black bars. */
   video_background_blur: boolean;
+  /** "auto" keeps the speaker in frame, "off" crops the middle. */
+  video_reframe: "auto" | "off";
+  /** Show the AI's on-screen hook in the first seconds of every clip. */
+  show_hook: boolean;
 }
 
 export const DEFAULT_CAPTION_STYLE: CaptionStyleValue = {
@@ -40,6 +44,8 @@ export const DEFAULT_CAPTION_STYLE: CaptionStyleValue = {
   caption_shadow_size: 6,
   video_fit: "cover",
   video_background_blur: true,
+  video_reframe: "auto",
+  show_hook: true,
 };
 
 const VIDEO_FIT_OPTIONS: { key: VideoFit; label: string; description: string }[] = [
@@ -91,6 +97,8 @@ export function CaptionStyleControls({
     caption_shadow_size: shadowSize,
     video_fit: videoFit,
     video_background_blur: blur,
+    video_reframe: reframe,
+    show_hook: showHook,
   } = value;
   const customColor = textColor.toLowerCase() !== "#ffffff";
 
@@ -130,6 +138,33 @@ export function CaptionStyleControls({
             Blurred background
           </Label>
           <span className="text-muted-foreground">off = black bars</span>
+        </div>
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          <input
+            type="checkbox"
+            id="video-reframe"
+            checked={reframe === "auto"}
+            onChange={(e) => onChange({ video_reframe: e.target.checked ? "auto" : "off" })}
+            disabled={videoFit !== "cover"}
+            className="h-3.5 w-3.5 accent-[var(--primary)] disabled:opacity-40"
+          />
+          <Label htmlFor="video-reframe" className="text-xs font-medium">
+            Follow the speaker
+          </Label>
+          <span className="text-muted-foreground">off = middle of the frame</span>
+        </div>
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          <input
+            type="checkbox"
+            id="show-hook"
+            checked={showHook}
+            onChange={(e) => onChange({ show_hook: e.target.checked })}
+            className="h-3.5 w-3.5 accent-[var(--primary)]"
+          />
+          <Label htmlFor="show-hook" className="text-xs font-medium">
+            Hook text
+          </Label>
+          <span className="text-muted-foreground">opens every clip; timing is set in the editor</span>
         </div>
       </div>
 

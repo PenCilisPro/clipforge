@@ -94,7 +94,10 @@ export async function getRender(renderId) {
   const status = raw === "done" ? "done" : raw === "failed" ? "failed" : "rendering";
   return {
     status,
-    url: status === "done" ? `${modalBaseUrl()}/download/${encodeURIComponent(renderId)}` : null,
+    url:
+      status === "done"
+        ? `${modalBaseUrl()}/download/${encodeURIComponent(renderId)}${body?.hook_y != null ? `?hook_y=${encodeURIComponent(body.hook_y)}` : ""}`
+        : null,
     error: body?.error ?? null,
   };
 }

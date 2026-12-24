@@ -11,6 +11,13 @@ import {
 import { downloadRenderedClip } from "../lib/renderProvider.js";
 import { streamConfigured, uploadToStream, deleteStreamVideo } from "../lib/stream.js";
 
+/** Where the renderer put an automatic hook (% of height), carried on the URL. */
+function hookYFrom(renderUrl) {
+  const match = /[?&]hook_y=([\d.]+)/.exec(String(renderUrl ?? ""));
+  const y = match ? Number(match[1]) : NaN;
+  return Number.isFinite(y) && y >= 0 && y <= 100 ? y : null;
+}
+
 /**
  * Idempotent finalization: download the finished render from the render
  * provider's CDN and re-upload it to the Supabase `clips` bucket for
@@ -96,6 +103,7 @@ export async function finalizeClip({ projectId, clipId, renderUrl, jobRowId = nu
     // stream_ready once Stream finishes processing (or just plays from R2).
     stream_uid: streamUid,
     stream_ready: false,
+    ...(hookYFrom(renderUrl) != null ? { hook_auto_y: hookYFrom(renderUrl) } : {}),
   }).eq("id", clipId);
   await cleanup(localFinal, localThumbnail);
 
@@ -107,7 +115,7 @@ export async function finalizeClip({ projectId, clipId, renderUrl, jobRowId = nu
     .select("raw_clip_path")
     .eq("id", clipId)
     .single();
-  if (rawClip?.raw_clip_path) {
+  if (rawClip?.raw_clip_path?.startsWith(`${clip.user_id}/`)) {
     try {
       await r2Remove([`clips/${rawClip.raw_clip_path}`]);
     } catch {

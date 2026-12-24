@@ -43,7 +43,7 @@ const CANDIDATES: Candidate[] = [
     why: "Clear, but it's setup. Nothing a stranger would stop scrolling for.",
     line: "Today we're talking about hiring, and how the first ten people shape everything after",
     image: "studioWide",
-    crop: "crop=focalpoint&fp-x=0.4&fp-y=0.4&fp-z=1.4",
+    crop: "crop=focalpoint&fp-x=0.33&fp-y=0.4&fp-z=1.4",
   },
   {
     id: 2,
@@ -94,7 +94,7 @@ const CANDIDATES: Candidate[] = [
     why: "A big, concrete stake stated up front, then a clean explanation.",
     line: "We priced per seat when customers wanted per project and that cost us ten million",
     image: "studioWide",
-    crop: "crop=focalpoint&fp-x=0.45&fp-y=0.35&fp-z=1.7",
+    crop: "crop=focalpoint&fp-x=0.31&fp-y=0.35&fp-z=1.7",
   },
   {
     id: 7,

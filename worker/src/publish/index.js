@@ -41,10 +41,13 @@ export async function processPublish(job) {
 
   const { data: clip } = await supabaseAdmin
     .from("clips")
-    .select("id, title, hook_text, hashtags, storage_path")
+    .select("id, user_id, title, hook_text, hashtags, storage_path")
     .eq("id", post.clip_id)
     .single();
   if (!clip?.storage_path) throw new Error("Clip is not ready (missing storage_path)");
+  if (clip.user_id !== post.user_id || !clip.storage_path.startsWith(`${clip.user_id}/`)) {
+    throw new Error("This clip does not belong to the account that scheduled it");
+  }
 
   // Older posts have no stored connection — fall back to the earliest one.
   let connectionQuery = supabaseAdmin

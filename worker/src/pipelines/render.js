@@ -7,6 +7,7 @@ import {
   parseSrt,
   attachWordTimings,
   sanitizeSegments,
+  EXACT_CUTS,
   remapCuesToSegments,
   remapWindowToSegments,
 } from "../lib/srt.js";
@@ -34,18 +35,42 @@ async function signedSourceUrl(bucket, path) {
 /**
  * Clip Intelligence edit list (absolute source seconds): the AI may keep
  * several ranges inside the clip window and skip what it judged boring in
- * between — scene stitches and dead-air cuts alike. intel_json is the
- * transport (no schema migration needed); a future clips.segments column,
- * if one is added manually, wins over it.
+ * between — scene stitches and dead-air cuts alike. A list saved from the
+ * editor (clips.segments) wins over it and is followed to the frame.
  */
 function resolveClipSegments(clip) {
-  if (Array.isArray(clip?.segments) && clip.segments.length > 0) return clip.segments;
+  if (Array.isArray(clip?.segments) && clip.segments.length > 0) return { list: clip.segments, rules: EXACT_CUTS };
   let intel = clip?.intel_json;
   if (typeof intel === "string") {
-    try { intel = JSON.parse(intel); } catch { return null; }
+    try { intel = JSON.parse(intel); } catch { return { list: null }; }
   }
-  const segs = intel?.edit?.segments;
-  return Array.isArray(segs) && segs.length > 0 ? segs : null;
+  return { list: intel?.edit?.segments };
+}
+
+/** Music links come from Jamendo's catalog; ffmpeg must not open any other. */
+function isJamendoUrl(raw) {
+  try {
+    const url = new URL(raw);
+    return url.protocol === "https:" && /(^|\.)jamendo\.com$/.test(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * On-screen hook for the clip's opening seconds. clips.hook_caption is the
+ * user's own choice from the editor ("" = none); while it is unset, the first
+ * hook the AI wrote for the clip shows, unless the project turned hooks off.
+ */
+function resolveHookCaption(clip, project) {
+  if (typeof clip?.hook_caption === "string") return clip.hook_caption.trim().slice(0, 80);
+  if (project?.show_hook === false) return "";
+  let intel = clip?.intel_json;
+  if (typeof intel === "string") {
+    try { intel = JSON.parse(intel); } catch { return ""; }
+  }
+  const first = Array.isArray(intel?.hook_captions) ? intel.hook_captions[0] : "";
+  return String(first ?? "").trim().slice(0, 80);
 }
 
 /**
@@ -97,10 +122,15 @@ export async function processRender(job) {
 
     const { data: project, error: projectError } = await supabaseAdmin
       .from("projects")
-      .select("id, user_id, original_video_path, transcript_json, music_url, music_storage_path, broll_enabled")
+      .select("*")
       .eq("id", projectId)
       .single();
     if (projectError || !project) throw new Error(`Project ${projectId} not found`);
+    // The result is stored in the clip owner's folder, so a clip row pointing
+    // at someone else's project would hand over that person's video.
+    if (clip.user_id !== project.user_id) {
+      throw new Error("This clip does not belong to the project's owner");
+    }
 
     await setClipStatus(clipId, { status: "rendering" });
     await setProjectStatus(projectId, "processing");
@@ -125,7 +155,8 @@ export async function processRender(job) {
     // boring in between. The renderer concat-keeps these ranges; captions and
     // b-roll windows re-time onto the merged timeline. Clips without an edit
     // list render the contiguous window exactly as before.
-    const segments = sanitizeSegments(resolveClipSegments(clip), start, start + duration);
+    const edit = resolveClipSegments(clip);
+    const segments = sanitizeSegments(edit.list, start, start + duration, edit.rules);
     const outputDuration = segments
       ? segments.reduce((s, seg) => s + (seg.end - seg.start), 0)
       : duration;
@@ -217,7 +248,7 @@ export async function processRender(job) {
 
     // Music: a Jamendo URL is fetched directly; an uploaded MP3 is signed —
     // but only if it lives in the project owner's own uploads folder.
-    let musicUrl = project.music_url;
+    let musicUrl = isJamendoUrl(project.music_url) ? project.music_url : null;
     if (!musicUrl && project.music_storage_path) {
       if (String(project.music_storage_path).startsWith(`${project.user_id}/music/`)) {
         musicUrl = await signedSourceUrl("user-uploads", project.music_storage_path);
@@ -229,7 +260,9 @@ export async function processRender(job) {
     const watermarkUrl = process.env.WATERMARK_LOGO_URL || null;
     const renderSpecParams = {
       sourceVideoUrl,
-      sourceTrimSeconds: start,
+      // One kept range (only the clip's edges were cut) is a plain window for
+      // every provider, as long as it starts where that range does.
+      sourceTrimSeconds: segments ? segments[0].start : start,
       // The viewer watches the merged timeline: with scene cuts this is the
       // sum of the kept ranges, not the window length.
       durationSeconds: outputDuration,
@@ -254,6 +287,11 @@ export async function processRender(job) {
       // zoomed copy of itself (plain black bars when the blur is off).
       videoFit: clip.video_fit === "contain" ? "contain" : "cover",
       videoBackgroundBlur: clip.video_background_blur !== false,
+      // Follow the speaker ("off" = plain middle crop). A manual zoom, pan or
+      // rotation below switches it off by itself, see lib/reframe.js.
+      reframe: (clip.video_reframe ?? project.video_reframe) === "off" ? "off" : "auto",
+      hookCaption: resolveHookCaption(clip, project),
+      hookStyle: clip.hook_style ?? null,
       // CapCut-style frame zoom & pan (editor "Frame" tab). video_scale is %
       // of the fitted frame (100 = untouched), video_x/y are pan offsets as %
       // of the output canvas. The local/Modal renderer scales the fitted
@@ -306,7 +344,12 @@ export async function processRender(job) {
       captionWords: Math.max(0, Math.min(12, Math.round(Number(clip.caption_words) || 0))),
       // Editor text overlays ("+ Add text") — local/Modal only, see
       // sanitizeTextOverlays above.
-      textOverlays: sanitizeTextOverlays(clip.text_overlays),
+      textOverlays: sanitizeTextOverlays(clip.text_overlays).flatMap((o) => {
+        if (!segments || o.start == null) return [o];
+        // Its window is on the uncut timeline, like the captions' and b-roll's.
+        const w = remapWindowToSegments(o.start, o.end, segments, start);
+        return w ? [{ ...o, ...w }] : [];
+      }),
       outputAspect: clip.output_aspect ?? "9:16",
     };
 

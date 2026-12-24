@@ -12,7 +12,7 @@
  * video zoom/pan, and draggable text overlays.
 
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -38,6 +38,7 @@ import {
   RotateCcw,
   RotateCw,
   Scissors,
+  ScrollText,
   Search,
   SkipBack,
   SkipForward,
@@ -63,9 +64,30 @@ import { CAPTION_FONTS } from "@/lib/types";
 import { cuesToSrtText, parseSrt, type SrtCue } from "@/lib/srt-client";
 import { clamp, cuesFromTranscript, MIN_CLIP_SECONDS } from "@/lib/timeline";
 import { CAPTION_ANIMS, wordAnimStyle, type CaptionAnimId } from "@/lib/caption-anim";
+import {
+  autoHookY,
+  HOOK_DEFAULTS,
+  HOOK_LIMITS,
+  hookFontSize,
+  hookHalf,
+  hookLines,
+  hookOpacity,
+  normalizeHookStyle,
+  type HookStyle,
+} from "@/lib/hook";
 import { cn, uuid } from "@/lib/utils";
+import {
+  cutForWords,
+  restoreForWords,
+  subtractRange,
+  timeCues,
+  withoutCutWords,
+  wordsInWindow,
+  type Range,
+} from "@/lib/word-cuts";
 import { ClipTimeline } from "@/components/dashboard/clip-timeline";
 import { ColorPicker } from "@/components/dashboard/color-picker";
+import { TranscriptPanel } from "@/components/dashboard/transcript-panel";
 import { useFilmstrip } from "@/components/dashboard/use-filmstrip";
 import {
   SAFE_ZONE_OPTIONS,
@@ -74,7 +96,7 @@ import {
 } from "@/components/dashboard/safe-zone-overlay";
 import { PlatformIcon } from "@/components/landing/platform-icons";
 
-type Tab = "frame" | "text" | "brand" | "music";
+type Tab = "words" | "frame" | "text" | "brand" | "music";
 type CaptionPosition = "top" | "middle" | "bottom";
 type OutputAspect = "9:16" | "16:9" | "1:1";
 
@@ -217,10 +239,9 @@ function CollapsibleSection({ title, children }: { title: string; children: Reac
   );
 }
 
-type Range = { start: number; end: number };
-
-/** Removed material inside [winStart, winEnd] given the kept ranges. */
-function gapsFromSegments(segs: unknown, winStart: number, winEnd: number): Range[] {
+/** Removed material inside [winStart, winEnd] given the kept ranges. `min` =
+ *  the shortest gap that counts as a cut (mirrors the worker's sanitizeSegments). */
+function gapsFromSegments(segs: unknown, winStart: number, winEnd: number, min: number): Range[] {
   if (!Array.isArray(segs) || segs.length === 0) return [];
   const ranges = (segs as { start?: unknown; end?: unknown }[])
     .map((r) => ({ start: Number(r?.start), end: Number(r?.end) }))
@@ -232,10 +253,10 @@ function gapsFromSegments(segs: unknown, winStart: number, winEnd: number): Rang
   for (const r of ranges) {
     const st = Math.min(winEnd, Math.max(winStart, r.start));
     const en = Math.min(winEnd, Math.max(winStart, r.end));
-    if (st > cursor + 0.35) gaps.push({ start: cursor, end: Math.min(st, winEnd) });
+    if (st > cursor + min) gaps.push({ start: cursor, end: Math.min(st, winEnd) });
     cursor = Math.max(cursor, en);
   }
-  if (cursor < winEnd - 0.35) gaps.push({ start: cursor, end: winEnd });
+  if (cursor < winEnd - min) gaps.push({ start: cursor, end: winEnd });
   return gaps;
 }
 
@@ -263,6 +284,7 @@ function withCueText(cue: SrtCue, text: string): SrtCue {
 }
 
 const RAIL: { key: Tab; label: string; title: string; icon: LucideIcon }[] = [
+  { key: "words", label: "Words", title: "Edit by words", icon: ScrollText },
   { key: "frame", label: "Frame", title: "Frame and canvas", icon: FrameIcon },
   { key: "text", label: "Text", title: "Captions and text", icon: TypeIcon },
   { key: "music", label: "Audio", title: "Music", icon: MusicIcon },
@@ -353,6 +375,14 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
   const [aspect, setAspect] = useState<OutputAspect>("9:16");
   const [videoFit, setVideoFit] = useState<"cover" | "contain">("cover");
   const [blur, setBlur] = useState(true);
+  // Follow the speaker (applied by the render; a manual zoom or rotation wins).
+  const [followSpeaker, setFollowSpeaker] = useState(true);
+  // On-screen hook for the opening seconds. hookIdeas = what the AI wrote.
+  const [hookOn, setHookOn] = useState(false);
+  const [hookText, setHookText] = useState("");
+  const [hookIdeas, setHookIdeas] = useState<string[]>([]);
+  // Time on screen, fades and height (y null = placed by the renderer).
+  const [hookStyle, setHookStyle] = useState<HookStyle>(HOOK_DEFAULTS);
   const [stroke, setStroke] = useState(false);
   const [strokeColor, setStrokeColor] = useState("#000000");
   const [strokeSize, setStrokeSize] = useState(4);
@@ -420,6 +450,10 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
       aspect,
       videoFit,
       blur,
+      followSpeaker,
+      hookOn,
+      hookText,
+      hookStyle: { ...hookStyle },
       startTime,
       endTime,
       removedRanges: removedRanges.map((r) => ({ ...r })),
@@ -471,6 +505,10 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
     setAspect(s.aspect);
     setVideoFit(s.videoFit);
     setBlur(s.blur);
+    setFollowSpeaker(s.followSpeaker);
+    setHookOn(s.hookOn);
+    setHookText(s.hookText);
+    setHookStyle(s.hookStyle);
     setStartTime(s.startTime);
     setEndTime(s.endTime);
     setRemovedRanges(s.removedRanges);
@@ -616,7 +654,8 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
           gapsFromSegments(
             (found as any).segments ?? (found as any).intel_json?.edit?.segments,
             Number(found.start_time),
-            Number(found.end_time)
+            Number(found.end_time),
+            (found as any).segments ? 0.03 : 0.5
           )
         );
         setCutPoints([]);
@@ -643,6 +682,16 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
         setAspect((found.output_aspect as OutputAspect) ?? "9:16");
         setVideoFit(found.video_fit === "contain" ? "contain" : "cover");
         setBlur(found.video_background_blur !== false);
+        setFollowSpeaker((found.video_reframe ?? loaded.video_reframe) !== "off");
+        const ideas: string[] = ((found as any).intel_json?.hook_captions ?? []).filter(
+          (h: unknown) => typeof h === "string" && h.trim()
+        );
+        const savedHook =
+          found.hook_caption ?? (loaded.show_hook === false ? "" : (ideas[0] ?? ""));
+        setHookIdeas(ideas);
+        setHookText(savedHook);
+        setHookOn(savedHook.trim() !== "");
+        setHookStyle(normalizeHookStyle(found.hook_style));
         setStroke(found.caption_stroke === true);
         setStrokeColor(found.caption_stroke_color ?? "#000000");
         setStrokeSize(Number(found.caption_stroke_size) || 4);
@@ -827,9 +876,10 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
       video.currentTime = start;
       t = start;
     }
-    // Jump over AI-cut material so the preview matches the exported clip.
-    const skipped = skipOutOfCut(t);
-    if (skipped !== t) {
+    // Jump over cut material so the preview matches the exported clip.
+    let skipped = skipOutOfCut(t);
+    if (skipped >= end - 0.02) skipped = skipOutOfCut(start); // the ending was cut: loop
+    if (skipped !== t && !video.seeking) {
       video.currentTime = skipped;
       t = skipped;
     }
@@ -837,13 +887,20 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
     setPlayheadSource(clamp(t, start, end));
   };
 
-  const videoRefCallback = (el: HTMLVideoElement | null) => {
-    videoRef.current = el;
-    if (el) {
-      // (re)bind on every element swap — old listeners die with the old node
-      el.addEventListener("timeupdate", handleTimeUpdate);
-    }
-  };
+  // timeupdate fires about 4 times a second, long enough to hear a deleted
+  // word. While playing, look for the next cut on every frame instead.
+  useEffect(() => {
+    if (!playing) return;
+    let raf = 0;
+    const watch = () => {
+      const video = videoRef.current;
+      if (video && !video.seeking && skipOutOfCut(video.currentTime) !== video.currentTime) handleTimeUpdate();
+      raf = requestAnimationFrame(watch);
+    };
+    raf = requestAnimationFrame(watch);
+    return () => cancelAnimationFrame(raf);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playing]);
 
   const scrub = useCallback(
     (t: number) => {
@@ -856,7 +913,12 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
     [startTime, endTime, clipDuration]
   );
 
+  // The captions as they were when a trim drag began: they are timed from the
+  // clip's start, so moving that start has to move them too.
+  const trimFromRef = useRef<{ start: number; cues: SrtCue[]; overlays: TextOverlay[] } | null>(null);
   const trim = useCallback((start: number, end: number) => {
+    const from = trimFromRef.current;
+    if (from) shiftClipLocal(start - from.start, from);
     setStartTime(start);
     setEndTime(end);
     setPlayheadSource((prev) => clamp(prev, start, end));
@@ -1213,6 +1275,74 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
     video.currentTime = skipOutOfCut(startTime);
   }
 
+  // ---------- Opening hook ----------
+  // Its clock is the finished clip's: material cut from the opening doesn't
+  // count, so fades land where the export has them.
+  const outputTime = (source: number) =>
+    keptRanges.reduce((sum, k) => sum + Math.max(0, Math.min(source, k.end) - k.start), 0);
+
+  /** Bring the hook into view while it is being changed. */
+  function peekHook(style: HookStyle) {
+    const video = videoRef.current;
+    if (hookOpacity(style, outputTime(playheadSource), keptDuration) > 0) return;
+    video?.pause();
+    scrub(startTime + style.fade_in + 0.05);
+  }
+
+  function changeHookStyle(patch: Partial<HookStyle>) {
+    const next = normalizeHookStyle({ ...hookStyle, ...patch });
+    setHookStyle(next);
+    peekHook(next);
+  }
+
+  const hookRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = hookRef.current;
+    if (!el) return;
+    let raf = 0;
+    // timeupdate fires about 4 times a second, far too coarse for a fade, so
+    // follow the video itself while it plays.
+    const paint = () => {
+      const source = playing && videoRef.current ? videoRef.current.currentTime : playheadSource;
+      const opacity = hookOpacity(hookStyle, outputTime(source), keptDuration);
+      el.style.opacity = String(opacity);
+      el.style.visibility = opacity > 0 ? "visible" : "hidden";
+      if (playing) raf = requestAnimationFrame(paint);
+    };
+    paint();
+    return () => cancelAnimationFrame(raf);
+  });
+
+  // The renderer's own choice is only still true while nothing it depends on
+  // has changed since that render.
+  const renderedHookY =
+    clip?.hook_auto_y != null &&
+    startTime === Number(clip.start_time) &&
+    position === (clip.caption_position ?? "bottom") &&
+    capY === (clip.caption_y != null ? Number(clip.caption_y) : null)
+      ? Number(clip.hook_auto_y)
+      : null;
+  const shownHookY =
+    hookStyle.y ??
+    renderedHookY ??
+    autoHookY(hookHalf(hookText, dims.w, dims.h), position, capY) * 100;
+
+  const hookDragRef = useRef<{ py: number; y: number } | null>(null);
+  function onHookPointerDown(e: React.PointerEvent<HTMLSpanElement>) {
+    if (e.button !== 0) return;
+    pushHistory();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    hookDragRef.current = { py: e.clientY, y: shownHookY };
+    setTab("text");
+  }
+  function onHookPointerMove(e: React.PointerEvent<HTMLSpanElement>) {
+    const start = hookDragRef.current;
+    const box = canvasBoxRef.current?.getBoundingClientRect();
+    if (!start || !box || Math.abs(e.clientY - start.py) < 3) return;
+    const y = clamp(start.y + ((e.clientY - start.py) / box.height) * 100, 5, 95);
+    setHookStyle((prev) => ({ ...prev, y: Number(y.toFixed(1)) }));
+  }
+
   function toggleFullscreen() {
     if (document.fullscreenElement) {
       void document.exitFullscreen();
@@ -1297,7 +1427,7 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
   // ---------- Caption ops ----------
   function updateActiveCue(text: string) {
     if (!activeCue) return;
-    setCues((prev) => prev.map((c) => (c.id === activeCue.id ? withCueText(c, text) : c)));
+    setCues((prev) => prev.map((c) => (c.id === activeCue.id ? withCueText(activeCue, text) : c)));
     setResetSrt(false);
   }
 
@@ -1350,9 +1480,9 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
   }
 
   /** Shift clip-relative cues/overlays when the clip start moves by delta. */
-  function shiftClipLocal(delta: number) {
-    setCues((prev) =>
-      prev
+  function shiftClipLocal(delta: number, from = { cues, overlays }) {
+    setCues(
+      from.cues
         .map((c) => ({
           ...c,
           start: Math.max(0, c.start - delta),
@@ -1361,8 +1491,8 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
         }))
         .filter((c) => c.end > 0.05)
     );
-    setOverlays((prev) =>
-      prev.map((o) =>
+    setOverlays(
+      from.overlays.map((o) =>
         o.start != null && o.end != null
           ? { ...o, start: Math.max(0, o.start - delta), end: Math.max(0.2, o.end - delta) }
           : o
@@ -1410,6 +1540,40 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
         if (r.end - range.end > 0.05) parts.push({ start: range.end, end: r.end });
         return parts;
       })
+    );
+  }
+
+  // ---------- Edit by words ----------
+  const spokenWords = useMemo(
+    () => wordsInWindow(project?.transcript_json?.words, startTime, endTime),
+    [project?.transcript_json, startTime, endTime]
+  );
+
+  /** Cut the video under words[from..to]. */
+  function deleteWords(from: number, to: number): boolean {
+    const next = normalizeRanges(
+      [...removedRanges, cutForWords(spokenWords, from, to, removedGaps, startTime, endTime)],
+      startTime,
+      endTime
+    );
+    const left = endTime - startTime - next.reduce((sum, r) => sum + (r.end - r.start), 0);
+    if (left < MIN_CLIP_SECONDS) {
+      toast.error("A clip needs at least 3 seconds left");
+      return false;
+    }
+    if (next.length >= 200) {
+      toast.error("That is the most cuts one clip can have");
+      return false;
+    }
+    pushHistory();
+    setRemovedRanges(next);
+    return true;
+  }
+
+  function restoreWords(from: number, to: number) {
+    pushHistory();
+    setRemovedRanges(
+      subtractRange(removedGaps, restoreForWords(spokenWords, from, to, removedGaps, startTime, endTime))
     );
   }
 
@@ -1468,7 +1632,7 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
       toast.error("No caption at the playhead");
       return;
     }
-    const sorted = [...cues].sort((a, b) => a.start - b.start);
+    const sorted = [...shownCues].sort((a, b) => a.start - b.start);
     const next = sorted[sorted.findIndex((x) => x.id === c.id) + 1];
     if (!next) {
       toast.error("This is the last caption — nothing to merge with");
@@ -1499,7 +1663,7 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
     const id = editingCueId;
     setEditingCueId(null);
     if (!id) return;
-    const cue = cues.find((c) => c.id === id);
+    const cue = shownCues.find((c) => c.id === id);
     const value = text.replace(/\s+/g, " ").trim().slice(0, 120);
     if (!cue || value === cue.text.trim()) return;
     if (!value) {
@@ -1507,7 +1671,7 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
       return;
     }
     pushHistory();
-    setCues((prev) => prev.map((c) => (c.id === id ? withCueText(c, value) : c)));
+    setCues((prev) => prev.map((c) => (c.id === id ? withCueText(cue, value) : c)));
     setResetSrt(false);
   }
 
@@ -1642,6 +1806,9 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
           output_aspect: aspect,
           video_fit: videoFit,
           video_background_blur: blur,
+          video_reframe: followSpeaker ? "auto" : "off",
+          hook_caption: hookOn ? hookText.trim() : "",
+          hook_style: hookStyle,
           caption_stroke: stroke,
           caption_stroke_color: strokeColor,
           caption_stroke_size: strokeSize,
@@ -1693,10 +1860,17 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
     return () => window.removeEventListener("pointerdown", onDocDown);
   }, []);
 
+  // The lines as the finished clip has them: timed word by word, without the
+  // words that were cut. `cues` keeps those words, so restoring brings them back.
+  const shownCues = useMemo(() => {
+    const cuts = removedGaps.map((g) => ({ start: g.start - startTime, end: g.end - startTime }));
+    return timeCues(cues, spokenWords, startTime).flatMap((c) => withoutCutWords(c, cuts) ?? []);
+  }, [cues, spokenWords, removedGaps, startTime]);
+
   const activeCue = useMemo(() => {
     const t = clipTime;
-    return cues.find((c) => t >= c.start - 0.05 && t <= c.end + 0.05) ?? null;
-  }, [cues, clipTime]);
+    return shownCues.find((c) => t >= c.start - 0.05 && t <= c.end + 0.05) ?? null;
+  }, [shownCues, clipTime]);
 
   // Editor-wide keyboard shortcuts (ignored while typing):
   //   S = split at playhead · Delete/Backspace = remove selected overlay,
@@ -1782,8 +1956,8 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
   // live caption overlay uses these; the caption editor keeps the original
   // lines so text edits stay per-line.
   const displayCues = useMemo(
-    () => (wordsPerCue > 0 ? regroupCuesForDisplay(cues, wordsPerCue) : cues),
-    [cues, wordsPerCue]
+    () => (wordsPerCue > 0 ? regroupCuesForDisplay(shownCues, wordsPerCue) : shownCues),
+    [shownCues, wordsPerCue]
   );
   const displayCue = useMemo(() => {
     if (wordsPerCue <= 0) return activeCue;
@@ -1802,7 +1976,7 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
   }, [musicTracks, musicQuery]);
 
   const fontDef = CAPTION_FONTS.find((f) => f.key === font) ?? CAPTION_FONTS[0];
-  const editingCue = editingCueId ? cues.find((c) => c.id === editingCueId) ?? null : null;
+  const editingCue = editingCueId ? shownCues.find((c) => c.id === editingCueId) ?? null : null;
 
   const selectedOverlay = overlays.find((o) => o.id === selectedOverlayId) ?? null;
 
@@ -1862,7 +2036,7 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
     if (!cue) return;
     const mid = Math.min(cue.start + 0.06, (cue.start + cue.end) / 2);
     scrub(startTime + mid);
-    const line = cues.find((c) => mid >= c.start - 0.05 && mid <= c.end + 0.05) ?? null;
+    const line = shownCues.find((c) => mid >= c.start - 0.05 && mid <= c.end + 0.05) ?? null;
     editCaptionInPlace(line);
   }
 
@@ -1957,7 +2131,7 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
           <div className="hidden min-w-0 items-center gap-1.5 text-xs text-zinc-400 lg:flex">
             <span className="max-w-56 truncate">{sourceName}</span>
             <span aria-hidden>·</span>
-            <span className="tabular-nums">{formatShort(clipDuration)}</span>
+            <span className="tabular-nums">{formatShort(keptDuration)}</span>
             <span aria-hidden>·</span>
             <Link
               href={`/dashboard/projects/${projectId}`}
@@ -2040,8 +2214,22 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
               snapshots the pre-change state (deduped inside pushHistory). */}
           <div
             className="min-h-0 flex-1 overflow-y-auto px-4 py-4"
-            onPointerDownCapture={pushHistory}
+            onPointerDownCapture={tab === "words" ? undefined : pushHistory}
           >
+            {tab === "words" && (
+              <TranscriptPanel
+                words={spokenWords}
+                cuts={removedGaps}
+                clipStart={startTime}
+                keptSeconds={keptDuration}
+                playing={playing}
+                playhead={playheadSource}
+                videoRef={videoRef}
+                onSeek={scrub}
+                onDelete={deleteWords}
+                onRestore={restoreWords}
+              />
+            )}
             {tab === "frame" && (
               <div className="space-y-5">
                 <div>
@@ -2154,6 +2342,41 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
                     })}
                   </div>
                 </div>
+
+                {videoFit === "cover" && (
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs font-medium text-zinc-400">Follow the speaker</p>
+                      <button
+                        role="switch"
+                        aria-checked={followSpeaker}
+                        aria-label="Follow the speaker"
+                        onClick={() => {
+                          pushHistory();
+                          setFollowSpeaker((v) => !v);
+                        }}
+                        className={cn(
+                          "relative h-5 w-9 rounded-full transition-colors",
+                          followSpeaker ? "bg-primary-500" : "bg-zinc-700"
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            "absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all",
+                            followSpeaker ? "left-[18px]" : "left-0.5"
+                          )}
+                        />
+                      </button>
+                    </div>
+                    <p className="pt-1.5 text-xs text-zinc-400">
+                      {!followSpeaker
+                        ? "The export shows the middle of the frame"
+                        : videoScale !== 100 || videoRotate !== 0
+                          ? "Paused: your own zoom or rotation is used instead"
+                          : "Added when the clip renders. This preview shows the middle of the frame"}
+                    </p>
+                  </div>
+                )}
 
                 <div>
                   <div className="flex items-baseline justify-between pb-2">
@@ -2614,6 +2837,121 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
                   </p>
                 </div>
 
+                <div className="border-t border-white/10 pt-4">
+                  <div className="flex items-center justify-between pb-2">
+                    <p className="text-xs font-medium text-zinc-400">Hook text</p>
+                    <button
+                      role="switch"
+                      aria-checked={hookOn}
+                      aria-label="Hook text"
+                      onClick={() => {
+                        pushHistory();
+                        if (!hookOn && !hookText) setHookText(hookIdeas[0] ?? "");
+                        if (!hookOn) peekHook(hookStyle);
+                        setHookOn((v) => !v);
+                      }}
+                      className={cn(
+                        "relative h-5 w-9 rounded-full transition-colors",
+                        hookOn ? "bg-primary-500" : "bg-zinc-700"
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          "absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all",
+                          hookOn ? "left-[18px]" : "left-0.5"
+                        )}
+                      />
+                    </button>
+                  </div>
+                  {hookOn && (
+                    <div className="space-y-2 pb-1.5">
+                      <input
+                        value={hookText}
+                        onFocus={() => {
+                          pushHistory();
+                          peekHook(hookStyle);
+                        }}
+                        onChange={(e) => setHookText(e.target.value)}
+                        maxLength={80}
+                        placeholder="A few words that make people stop"
+                        aria-label="Hook text to show"
+                        className="w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm outline-none placeholder:text-zinc-400 focus:border-primary-500/60"
+                      />
+                      {hookIdeas
+                        .filter((idea) => idea !== hookText)
+                        .map((idea) => (
+                          <button
+                            key={idea}
+                            onClick={() => {
+                              pushHistory();
+                              setHookText(idea);
+                            }}
+                            className="block w-full rounded-lg border border-white/10 px-3 py-1.5 text-left text-xs text-zinc-300 transition-colors hover:bg-white/5"
+                          >
+                            {idea}
+                          </button>
+                        ))}
+                      <div className="space-y-3 pt-2">
+                        {(
+                          [
+                            { key: "seconds", label: "On screen", min: HOOK_LIMITS.minSeconds, max: HOOK_LIMITS.maxSeconds, step: 0.5 },
+                            { key: "fade_in", label: "Fade in", min: 0, max: Math.min(HOOK_LIMITS.maxFade, hookStyle.seconds / 2), step: 0.1 },
+                            { key: "fade_out", label: "Fade out", min: 0, max: Math.min(HOOK_LIMITS.maxFade, hookStyle.seconds / 2), step: 0.1 },
+                          ] as const
+                        ).map(({ key, label, min, max, step }) => (
+                          <div key={key} className="flex items-center gap-3">
+                            <span className="w-16 shrink-0 text-xs text-zinc-300">{label}</span>
+                            <input
+                              type="range"
+                              min={min}
+                              max={max}
+                              step={step}
+                              value={hookStyle[key]}
+                              onPointerDown={pushHistory}
+                              onChange={(e) => changeHookStyle({ [key]: Number(e.target.value) })}
+                              className="h-1 min-w-0 flex-1 accent-primary-500"
+                              aria-label={`Hook ${label.toLowerCase()}, seconds`}
+                            />
+                            <span className="w-9 shrink-0 text-right text-[11px] tabular-nums text-zinc-400">
+                              {hookStyle[key] === 0 ? "Off" : `${Number(hookStyle[key].toFixed(1))} s`}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="flex gap-2 pt-1">
+                        <button
+                          onClick={() => {
+                            restart();
+                            void videoRef.current?.play();
+                          }}
+                          className="flex-1 rounded-md bg-white/10 px-2 py-1.5 text-[11px] font-medium text-zinc-200 hover:bg-white/15"
+                        >
+                          Play opening
+                        </button>
+                        <button
+                          onClick={() => {
+                            pushHistory();
+                            changeHookStyle({ y: null });
+                          }}
+                          disabled={hookStyle.y == null}
+                          className="flex-1 rounded-md bg-white/10 px-2 py-1.5 text-[11px] font-medium text-zinc-200 hover:bg-white/15 disabled:opacity-40"
+                        >
+                          Place automatically
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  <p className="text-xs text-zinc-400">
+                    {!hookOn
+                      ? "A few words on screen while the clip opens"
+                      : hookStyle.y != null
+                        ? "Stays where you dragged it"
+                        : renderedHookY != null
+                          ? "Placed clear of faces and captions. Drag it to move it"
+                          : "The render moves it off faces. Drag it to choose the spot yourself"}
+                  </p>
+                </div>
+
                 <div ref={overlayPanelRef} className="scroll-mt-4 border-t border-white/10 pt-4">
                   <div className="flex items-center justify-between pb-2">
                     <p className="text-xs font-medium text-zinc-400">
@@ -3064,7 +3402,7 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
                     />
                   )}
                   <video
-                    ref={videoRefCallback}
+                    ref={videoRef}
                     src={previewSrc}
                     playsInline
                     className={cn(
@@ -3092,6 +3430,7 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
                     onLoadedMetadata={(e) => {
                       e.currentTarget.currentTime = startTime;
                     }}
+                    onTimeUpdate={handleTimeUpdate}
                     onPlay={() => setPlaying(true)}
                     onPause={() => setPlaying(false)}
                     onPointerDown={onVideoPointerDown}
@@ -3385,6 +3724,42 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
                 );
               })}
 
+              {/* Opening hook, drawn like the render: Kanit on white boxes, same
+                  size, line height and padding. Opacity is set by the effect
+                  that follows the video. */}
+              {hookOn && hookText.trim() && (
+                <div
+                  ref={hookRef}
+                  className="pointer-events-none absolute inset-x-0 -translate-y-1/2 whitespace-nowrap text-center opacity-0"
+                  style={{
+                    top: `${shownHookY}%`,
+                    fontFamily: "var(--font-caption-kanit)",
+                    fontWeight: 700,
+                    // ASS sizes a line, CSS sizes the em: to the renderer, Kanit's
+                    // line is 1.58 em (the font's Windows metrics, not 1.495).
+                    fontSize: `${((hookFontSize(dims.w, dims.h) * previewScale) / 1.58).toFixed(2)}px`,
+                    lineHeight: 1.58,
+                  }}
+                >
+                  <span
+                    onPointerDown={onHookPointerDown}
+                    onPointerMove={onHookPointerMove}
+                    onPointerUp={() => (hookDragRef.current = null)}
+                    onPointerCancel={() => (hookDragRef.current = null)}
+                    data-selectable="true"
+                    title="Drag up or down"
+                    className="pointer-events-auto cursor-grab touch-none select-none bg-white box-decoration-clone px-[0.38em] pb-[0.385em] pt-[0.46em] text-[#111111] active:cursor-grabbing"
+                  >
+                    {hookLines(hookText, dims.w, dims.h).map((line, i) => (
+                      <Fragment key={i}>
+                        {i > 0 && <br />}
+                        {line}
+                      </Fragment>
+                    ))}
+                  </span>
+                </div>
+              )}
+
               {/* Platform safe zone (TikTok / Reels / Shorts interface ghost) */}
               {safeZone && aspect === "9:16" && <SafeZoneOverlay platform={safeZone} />}
             </div>
@@ -3552,7 +3927,10 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
           runway={120}
           playhead={clipTime}
           onTrim={(s, e) => trim(s + startTime, e + startTime)}
-          onTrimStart={pushHistory}
+          onTrimStart={() => {
+            pushHistory();
+            trimFromRef.current = { start: startTime, cues, overlays };
+          }}
           onScrub={(t) => scrub(t + startTime)}
           pxPerSec={zoom}
           maxDuration={sourceDuration - startTime || undefined}
