@@ -23,6 +23,7 @@ import pricingRoutes from "./routes/pricing.js";
 import musicRoutes from "./routes/music.js";
 import brandingRoutes from "./routes/branding.js";
 import uploadRoutes from "./routes/uploads.js";
+import checkoutRoutes from "./routes/checkout.js";
 
 process.on("unhandledRejection", (err) => {
   console.error("[unhandledRejection]", err);
@@ -39,11 +40,20 @@ app.use(noStore);
 // Before the body is read. Render callbacks carry their own secret and arrive
 // in bursts from one address, so they are not counted.
 app.use((req, res, next) => (req.path.startsWith("/webhooks/") ? next() : apiLimiter(req, res, next)));
-app.use(express.json({ limit: "1mb" }));
+app.use(
+  express.json({
+    limit: "1mb",
+    // Stripe signs the exact bytes it sent, so keep them for that one route.
+    verify: (req, _res, buf) => {
+      if (req.originalUrl.split("?")[0] === "/webhooks/stripe") req.rawBody = buf;
+    },
+  })
+);
 app.use(limitBodyShape);
 
-// Webhook receiver must come before any auth middleware.
+// Webhook receivers must come before any auth middleware.
 app.use(renderWebhook);
+app.use(checkoutRoutes);
 
 app.use(healthRoutes);
 app.use(meRoutes);

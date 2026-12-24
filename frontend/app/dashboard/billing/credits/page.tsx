@@ -14,6 +14,7 @@ import {
   type CreditStore,
 } from "@/lib/credit-store";
 import { cn, formatDateTime } from "@/lib/utils";
+import { CheckoutBar, CheckoutHeading, useCheckout, usePaymentReturn } from "@/components/dashboard/checkout";
 import { Reveal } from "@/components/dashboard/reveal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -30,6 +31,8 @@ export default function BuyCreditsPage() {
   const [loading, setLoading] = useState(true);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [customUsd, setCustomUsd] = useState("");
+  const checkoutOpen = useCheckout();
+  usePaymentReturn(setBalance);
 
   useEffect(() => {
     (async () => {
@@ -104,12 +107,14 @@ export default function BuyCreditsPage() {
       <div className="space-y-2">
         <BackLink />
         <div className="flex flex-wrap items-end justify-between gap-3">
+          {checkoutOpen ? <CheckoutHeading /> : (
           <div>
             <h1 className="text-2xl font-bold">Buy credits</h1>
             <p className="mt-1 text-sm text-muted-foreground">
               One-time top-ups. Purchased credits add to your balance.
             </p>
           </div>
+          )}
           {balance != null && (
             <div className="text-right">
               <p className="text-2xl font-extrabold tabular-nums">{balance}</p>
@@ -250,6 +255,19 @@ export default function BuyCreditsPage() {
         </Card>
       )}
 
+      {checkoutOpen ? (
+        <CheckoutBar
+          checkout={checkoutOpen}
+          summary={summary}
+          choice={
+            !summary || !selection
+              ? null
+              : selection.kind === "pack"
+                ? { pack_id: selection.id }
+                : { custom_usd: customAmount }
+          }
+        />
+      ) : (
       <Card className="sticky bottom-4 border-primary-500/40 shadow-lg">
         <CardContent className="flex flex-wrap items-center gap-4 p-4">
           {summary ? (
@@ -270,6 +288,7 @@ export default function BuyCreditsPage() {
           </Button>
         </CardContent>
       </Card>
+      )}
     </Reveal>
   );
 }

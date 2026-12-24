@@ -115,7 +115,8 @@ export default function TermsPage() {
             Pricing
           </Link>{" "}
           page. Upgrades requested through the Billing page are reviewed and applied by our team.
-          Unused credits don&apos;t carry over unless your plan says so. Credits for failed
+          Unused monthly credits don&apos;t carry over unless your plan says so; credits you
+          buy separately do. Credits for failed
           processing may be returned at our discretion. Nothing in these terms limits refund rights
           you have under consumer law.
         </p>

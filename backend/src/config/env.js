@@ -39,6 +39,33 @@ function credsProjectId(json) {
   }
 }
 
+/**
+ * Settings for selling credits through Stripe, or null, which keeps checkout
+ * off. Both the key and the webhook secret are needed: without the second one
+ * people could pay and never get their credits.
+ */
+export function checkoutSettings(vars) {
+  const secretKey = vars.STRIPE_SECRET_KEY?.trim();
+  const webhookSecret = vars.STRIPE_WEBHOOK_SECRET?.trim();
+  if (!secretKey && !webhookSecret) return null;
+  const off = (why) => {
+    console.warn(`[checkout] off: ${why}`);
+    return null;
+  };
+  const mode = /^(?:sk|rk)_(live|test)_\w+$/.exec(secretKey ?? "")?.[1];
+  if (!mode) return off("STRIPE_SECRET_KEY must be a Stripe secret or restricted key");
+  if (!/^whsec_\S+$/.test(webhookSecret ?? "")) return off("STRIPE_WEBHOOK_SECRET must start with whsec_");
+
+  // Prices are kept in dollars. With a rate, buyers are charged in baht, which
+  // PromptPay and Thai debit cards need.
+  const rawRate = vars.CHECKOUT_THB_PER_USD?.trim();
+  const thbPerUsd = rawRate ? Number(rawRate) : null;
+  if (rawRate && !(thbPerUsd >= 10 && thbPerUsd <= 100)) {
+    return off("CHECKOUT_THB_PER_USD must be baht for one dollar, such as 33");
+  }
+  return { secretKey, webhookSecret, live: mode === "live", thbPerUsd };
+}
+
 export const env = {
   port: Number(process.env.PORT ?? 4000),
   backendUrl: required("BACKEND_URL", "http://localhost:4000"),
@@ -126,6 +153,9 @@ export const env = {
   chatVisionModel: process.env.CHAT_VISION_MODEL ?? "glm-4.5v",
   pexelsApiKey: process.env.PEXELS_API_KEY,
   pixabayApiKey: process.env.PIXABAY_API_KEY,
+
+  // Checkout for credit packs. Null until both Stripe values are set.
+  checkout: checkoutSettings(process.env),
 };
 
 export function assertCriticalEnv() {
