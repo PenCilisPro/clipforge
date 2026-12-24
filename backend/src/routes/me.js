@@ -140,7 +140,7 @@ router.delete("/api/me", requireAuth, async (req, res, next) => {
     if (listError) throw listError;
     for (const p of projects ?? []) await deleteProjectCompletely(p.id, userId);
 
-    for (const table of ["scheduled_posts", "social_connections", "feedback", "upgrade_requests"]) {
+    for (const table of ["scheduled_posts", "social_connections", "feedback", "upgrade_requests", "push_devices"]) {
       const { error } = await supabaseAdmin.from(table).delete().eq("user_id", userId);
       if (error) throw error;
     }
