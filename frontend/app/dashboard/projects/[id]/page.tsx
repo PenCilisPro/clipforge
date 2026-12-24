@@ -21,6 +21,7 @@ import { auth } from "@/lib/firebase";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { AlertsPrompt } from "@/components/dashboard/alerts";
 import { StatusBadge } from "@/components/dashboard/status-badge";
 import { ClipCard } from "@/components/dashboard/clip-card";
 import { PipelineTracker } from "@/components/dashboard/pipeline-tracker";
@@ -489,6 +490,8 @@ export default function ProjectDetailPage() {
         mode={project.project_mode ?? "clips"}
         clips={clips ?? undefined}
       />
+
+      {(project.status === "pending" || project.status === "processing") && <AlertsPrompt />}
 
       {isTranscriptProject ? (
         <Card className="mt-8">

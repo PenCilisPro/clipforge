@@ -1,7 +1,7 @@
 import { Router } from "express";
 import crypto from "node:crypto";
 import { supabaseAdmin } from "../../lib/supabase.js";
-import { enqueuePipeline } from "../../lib/queues.js";
+import { enqueueAlert, enqueuePipeline } from "../../lib/queues.js";
 import { env } from "../../config/env.js";
 
 const router = Router();
@@ -51,13 +51,13 @@ async function handleRenderWebhook(req, res) {
   // New clips carry render_id; legacy Shotstack rows only have the old field.
   let { data: clip } = await supabaseAdmin
     .from("clips")
-    .select("id, project_id, user_id")
+    .select("id, project_id, user_id, status")
     .eq("render_id", id)
     .maybeSingle();
   if (!clip) {
     ({ data: clip } = await supabaseAdmin
       .from("clips")
-      .select("id, project_id, user_id")
+      .select("id, project_id, user_id, status")
       .eq("shotstack_render_id", id)
       .maybeSingle());
   }
@@ -85,6 +85,9 @@ async function handleRenderWebhook(req, res) {
       .from("clips")
       .update({ status: "failed", error_message: renderError ?? "Render failed" })
       .eq("id", clip.id);
+    // This may have been the project's last clip. Nothing else would notice:
+    // no job is left, so the project stayed on "processing" for good.
+    if (clip.status !== "failed") await enqueueAlert("settle", { projectId: clip.project_id });
   }
 
   res.json({ ok: true });
