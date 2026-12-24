@@ -12,7 +12,7 @@
  * video zoom/pan, and draggable text overlays.
 
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -64,6 +64,17 @@ import { CAPTION_FONTS } from "@/lib/types";
 import { cuesToSrtText, parseSrt, type SrtCue } from "@/lib/srt-client";
 import { clamp, cuesFromTranscript, MIN_CLIP_SECONDS } from "@/lib/timeline";
 import { CAPTION_ANIMS, wordAnimStyle, type CaptionAnimId } from "@/lib/caption-anim";
+import {
+  autoHookY,
+  HOOK_DEFAULTS,
+  HOOK_LIMITS,
+  hookFontSize,
+  hookHalf,
+  hookLines,
+  hookOpacity,
+  normalizeHookStyle,
+  type HookStyle,
+} from "@/lib/hook";
 import { cn, uuid } from "@/lib/utils";
 import { ClipTimeline } from "@/components/dashboard/clip-timeline";
 import { ColorPicker } from "@/components/dashboard/color-picker";
@@ -354,6 +365,14 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
   const [aspect, setAspect] = useState<OutputAspect>("9:16");
   const [videoFit, setVideoFit] = useState<"cover" | "contain">("cover");
   const [blur, setBlur] = useState(true);
+  // Follow the speaker (applied by the render; a manual zoom or rotation wins).
+  const [followSpeaker, setFollowSpeaker] = useState(true);
+  // On-screen hook for the opening seconds. hookIdeas = what the AI wrote.
+  const [hookOn, setHookOn] = useState(false);
+  const [hookText, setHookText] = useState("");
+  const [hookIdeas, setHookIdeas] = useState<string[]>([]);
+  // Time on screen, fades and height (y null = placed by the renderer).
+  const [hookStyle, setHookStyle] = useState<HookStyle>(HOOK_DEFAULTS);
   const [stroke, setStroke] = useState(false);
   const [strokeColor, setStrokeColor] = useState("#000000");
   const [strokeSize, setStrokeSize] = useState(4);
@@ -421,6 +440,10 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
       aspect,
       videoFit,
       blur,
+      followSpeaker,
+      hookOn,
+      hookText,
+      hookStyle: { ...hookStyle },
       startTime,
       endTime,
       removedRanges: removedRanges.map((r) => ({ ...r })),
@@ -472,6 +495,10 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
     setAspect(s.aspect);
     setVideoFit(s.videoFit);
     setBlur(s.blur);
+    setFollowSpeaker(s.followSpeaker);
+    setHookOn(s.hookOn);
+    setHookText(s.hookText);
+    setHookStyle(s.hookStyle);
     setStartTime(s.startTime);
     setEndTime(s.endTime);
     setRemovedRanges(s.removedRanges);
@@ -644,6 +671,16 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
         setAspect((found.output_aspect as OutputAspect) ?? "9:16");
         setVideoFit(found.video_fit === "contain" ? "contain" : "cover");
         setBlur(found.video_background_blur !== false);
+        setFollowSpeaker((found.video_reframe ?? loaded.video_reframe) !== "off");
+        const ideas: string[] = ((found as any).intel_json?.hook_captions ?? []).filter(
+          (h: unknown) => typeof h === "string" && h.trim()
+        );
+        const savedHook =
+          found.hook_caption ?? (loaded.show_hook === false ? "" : (ideas[0] ?? ""));
+        setHookIdeas(ideas);
+        setHookText(savedHook);
+        setHookOn(savedHook.trim() !== "");
+        setHookStyle(normalizeHookStyle(found.hook_style));
         setStroke(found.caption_stroke === true);
         setStrokeColor(found.caption_stroke_color ?? "#000000");
         setStrokeSize(Number(found.caption_stroke_size) || 4);
@@ -1214,6 +1251,74 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
     video.currentTime = skipOutOfCut(startTime);
   }
 
+  // ---------- Opening hook ----------
+  // Its clock is the finished clip's: material cut from the opening doesn't
+  // count, so fades land where the export has them.
+  const outputTime = (source: number) =>
+    keptRanges.reduce((sum, k) => sum + Math.max(0, Math.min(source, k.end) - k.start), 0);
+
+  /** Bring the hook into view while it is being changed. */
+  function peekHook(style: HookStyle) {
+    const video = videoRef.current;
+    if (hookOpacity(style, outputTime(playheadSource), keptDuration) > 0) return;
+    video?.pause();
+    scrub(startTime + style.fade_in + 0.05);
+  }
+
+  function changeHookStyle(patch: Partial<HookStyle>) {
+    const next = normalizeHookStyle({ ...hookStyle, ...patch });
+    setHookStyle(next);
+    peekHook(next);
+  }
+
+  const hookRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = hookRef.current;
+    if (!el) return;
+    let raf = 0;
+    // timeupdate fires about 4 times a second, far too coarse for a fade, so
+    // follow the video itself while it plays.
+    const paint = () => {
+      const source = playing && videoRef.current ? videoRef.current.currentTime : playheadSource;
+      const opacity = hookOpacity(hookStyle, outputTime(source), keptDuration);
+      el.style.opacity = String(opacity);
+      el.style.visibility = opacity > 0 ? "visible" : "hidden";
+      if (playing) raf = requestAnimationFrame(paint);
+    };
+    paint();
+    return () => cancelAnimationFrame(raf);
+  });
+
+  // The renderer's own choice is only still true while nothing it depends on
+  // has changed since that render.
+  const renderedHookY =
+    clip?.hook_auto_y != null &&
+    startTime === Number(clip.start_time) &&
+    position === (clip.caption_position ?? "bottom") &&
+    capY === (clip.caption_y != null ? Number(clip.caption_y) : null)
+      ? Number(clip.hook_auto_y)
+      : null;
+  const shownHookY =
+    hookStyle.y ??
+    renderedHookY ??
+    autoHookY(hookHalf(hookText, dims.w, dims.h), position, capY) * 100;
+
+  const hookDragRef = useRef<{ py: number; y: number } | null>(null);
+  function onHookPointerDown(e: React.PointerEvent<HTMLSpanElement>) {
+    if (e.button !== 0) return;
+    pushHistory();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    hookDragRef.current = { py: e.clientY, y: shownHookY };
+    setTab("text");
+  }
+  function onHookPointerMove(e: React.PointerEvent<HTMLSpanElement>) {
+    const start = hookDragRef.current;
+    const box = canvasBoxRef.current?.getBoundingClientRect();
+    if (!start || !box || Math.abs(e.clientY - start.py) < 3) return;
+    const y = clamp(start.y + ((e.clientY - start.py) / box.height) * 100, 5, 95);
+    setHookStyle((prev) => ({ ...prev, y: Number(y.toFixed(1)) }));
+  }
+
   function toggleFullscreen() {
     if (document.fullscreenElement) {
       void document.exitFullscreen();
@@ -1643,6 +1748,9 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
           output_aspect: aspect,
           video_fit: videoFit,
           video_background_blur: blur,
+          video_reframe: followSpeaker ? "auto" : "off",
+          hook_caption: hookOn ? hookText.trim() : "",
+          hook_style: hookStyle,
           caption_stroke: stroke,
           caption_stroke_color: strokeColor,
           caption_stroke_size: strokeSize,
@@ -2170,6 +2278,41 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
                   </div>
                 </div>
 
+                {videoFit === "cover" && (
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs font-medium text-zinc-400">Follow the speaker</p>
+                      <button
+                        role="switch"
+                        aria-checked={followSpeaker}
+                        aria-label="Follow the speaker"
+                        onClick={() => {
+                          pushHistory();
+                          setFollowSpeaker((v) => !v);
+                        }}
+                        className={cn(
+                          "relative h-5 w-9 rounded-full transition-colors",
+                          followSpeaker ? "bg-primary-500" : "bg-zinc-700"
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            "absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all",
+                            followSpeaker ? "left-[18px]" : "left-0.5"
+                          )}
+                        />
+                      </button>
+                    </div>
+                    <p className="pt-1.5 text-xs text-zinc-400">
+                      {!followSpeaker
+                        ? "The export shows the middle of the frame"
+                        : videoScale !== 100 || videoRotate !== 0
+                          ? "Paused: your own zoom or rotation is used instead"
+                          : "Added when the clip renders. This preview shows the middle of the frame"}
+                    </p>
+                  </div>
+                )}
+
                 <div>
                   <div className="flex items-baseline justify-between pb-2">
                     <p className="text-xs font-medium text-zinc-400">
@@ -2626,6 +2769,121 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
                   </div>
                   <p className="pt-1.5 text-xs text-zinc-400">
                     How caption words behave while they are spoken
+                  </p>
+                </div>
+
+                <div className="border-t border-white/10 pt-4">
+                  <div className="flex items-center justify-between pb-2">
+                    <p className="text-xs font-medium text-zinc-400">Hook text</p>
+                    <button
+                      role="switch"
+                      aria-checked={hookOn}
+                      aria-label="Hook text"
+                      onClick={() => {
+                        pushHistory();
+                        if (!hookOn && !hookText) setHookText(hookIdeas[0] ?? "");
+                        if (!hookOn) peekHook(hookStyle);
+                        setHookOn((v) => !v);
+                      }}
+                      className={cn(
+                        "relative h-5 w-9 rounded-full transition-colors",
+                        hookOn ? "bg-primary-500" : "bg-zinc-700"
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          "absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all",
+                          hookOn ? "left-[18px]" : "left-0.5"
+                        )}
+                      />
+                    </button>
+                  </div>
+                  {hookOn && (
+                    <div className="space-y-2 pb-1.5">
+                      <input
+                        value={hookText}
+                        onFocus={() => {
+                          pushHistory();
+                          peekHook(hookStyle);
+                        }}
+                        onChange={(e) => setHookText(e.target.value)}
+                        maxLength={80}
+                        placeholder="A few words that make people stop"
+                        aria-label="Hook text to show"
+                        className="w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm outline-none placeholder:text-zinc-400 focus:border-primary-500/60"
+                      />
+                      {hookIdeas
+                        .filter((idea) => idea !== hookText)
+                        .map((idea) => (
+                          <button
+                            key={idea}
+                            onClick={() => {
+                              pushHistory();
+                              setHookText(idea);
+                            }}
+                            className="block w-full rounded-lg border border-white/10 px-3 py-1.5 text-left text-xs text-zinc-300 transition-colors hover:bg-white/5"
+                          >
+                            {idea}
+                          </button>
+                        ))}
+                      <div className="space-y-3 pt-2">
+                        {(
+                          [
+                            { key: "seconds", label: "On screen", min: HOOK_LIMITS.minSeconds, max: HOOK_LIMITS.maxSeconds, step: 0.5 },
+                            { key: "fade_in", label: "Fade in", min: 0, max: Math.min(HOOK_LIMITS.maxFade, hookStyle.seconds / 2), step: 0.1 },
+                            { key: "fade_out", label: "Fade out", min: 0, max: Math.min(HOOK_LIMITS.maxFade, hookStyle.seconds / 2), step: 0.1 },
+                          ] as const
+                        ).map(({ key, label, min, max, step }) => (
+                          <div key={key} className="flex items-center gap-3">
+                            <span className="w-16 shrink-0 text-xs text-zinc-300">{label}</span>
+                            <input
+                              type="range"
+                              min={min}
+                              max={max}
+                              step={step}
+                              value={hookStyle[key]}
+                              onPointerDown={pushHistory}
+                              onChange={(e) => changeHookStyle({ [key]: Number(e.target.value) })}
+                              className="h-1 min-w-0 flex-1 accent-primary-500"
+                              aria-label={`Hook ${label.toLowerCase()}, seconds`}
+                            />
+                            <span className="w-9 shrink-0 text-right text-[11px] tabular-nums text-zinc-400">
+                              {hookStyle[key] === 0 ? "Off" : `${Number(hookStyle[key].toFixed(1))} s`}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="flex gap-2 pt-1">
+                        <button
+                          onClick={() => {
+                            restart();
+                            void videoRef.current?.play();
+                          }}
+                          className="flex-1 rounded-md bg-white/10 px-2 py-1.5 text-[11px] font-medium text-zinc-200 hover:bg-white/15"
+                        >
+                          Play opening
+                        </button>
+                        <button
+                          onClick={() => {
+                            pushHistory();
+                            changeHookStyle({ y: null });
+                          }}
+                          disabled={hookStyle.y == null}
+                          className="flex-1 rounded-md bg-white/10 px-2 py-1.5 text-[11px] font-medium text-zinc-200 hover:bg-white/15 disabled:opacity-40"
+                        >
+                          Place automatically
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  <p className="text-xs text-zinc-400">
+                    {!hookOn
+                      ? "A few words on screen while the clip opens"
+                      : hookStyle.y != null
+                        ? "Stays where you dragged it"
+                        : renderedHookY != null
+                          ? "Placed clear of faces and captions. Drag it to move it"
+                          : "The render moves it off faces. Drag it to choose the spot yourself"}
                   </p>
                 </div>
 
@@ -3399,6 +3657,42 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
                 </div>
                 );
               })}
+
+              {/* Opening hook, drawn like the render: Kanit on white boxes, same
+                  size, line height and padding. Opacity is set by the effect
+                  that follows the video. */}
+              {hookOn && hookText.trim() && (
+                <div
+                  ref={hookRef}
+                  className="pointer-events-none absolute inset-x-0 -translate-y-1/2 whitespace-nowrap text-center opacity-0"
+                  style={{
+                    top: `${shownHookY}%`,
+                    fontFamily: "var(--font-caption-kanit)",
+                    fontWeight: 700,
+                    // ASS sizes a line, CSS sizes the em: to the renderer, Kanit's
+                    // line is 1.58 em (the font's Windows metrics, not 1.495).
+                    fontSize: `${((hookFontSize(dims.w, dims.h) * previewScale) / 1.58).toFixed(2)}px`,
+                    lineHeight: 1.58,
+                  }}
+                >
+                  <span
+                    onPointerDown={onHookPointerDown}
+                    onPointerMove={onHookPointerMove}
+                    onPointerUp={() => (hookDragRef.current = null)}
+                    onPointerCancel={() => (hookDragRef.current = null)}
+                    data-selectable="true"
+                    title="Drag up or down"
+                    className="pointer-events-auto cursor-grab touch-none select-none bg-white box-decoration-clone px-[0.38em] pb-[0.385em] pt-[0.46em] text-[#111111] active:cursor-grabbing"
+                  >
+                    {hookLines(hookText, dims.w, dims.h).map((line, i) => (
+                      <Fragment key={i}>
+                        {i > 0 && <br />}
+                        {line}
+                      </Fragment>
+                    ))}
+                  </span>
+                </div>
+              )}
 
               {/* Platform safe zone (TikTok / Reels / Shorts interface ghost) */}
               {safeZone && aspect === "9:16" && <SafeZoneOverlay platform={safeZone} />}

@@ -79,6 +79,9 @@ const captionDefaultsShape = {
   // "contain" keeps the whole frame over a blurred zoomed copy of the video.
   video_fit: z.enum(["cover", "contain"]).default("cover"),
   video_background_blur: z.boolean().default(true),
+  // Follow the speaker instead of cropping the middle; opening hook on/off.
+  video_reframe: z.enum(["auto", "off"]).default("auto"),
+  show_hook: z.boolean().default(true),
 };
 
 const createSchema = z
@@ -228,6 +231,8 @@ router.post("/api/projects", requireAuth, perUser(10), async (req, res, next) =>
         caption_shadow_size: body.caption_shadow_size,
         video_fit: body.video_fit,
         video_background_blur: body.video_background_blur,
+        video_reframe: body.video_reframe,
+        show_hook: body.show_hook,
       })
       .select("*")
       .single();
