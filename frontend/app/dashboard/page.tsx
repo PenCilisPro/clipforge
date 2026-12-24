@@ -3,14 +3,13 @@
 /**
  * Dashboard home — OpusClip-style launcher in ClipForge's brand orange:
  * promo banner, plan-upgrade bar, a central "get clips in 1 click" input
- * card, AI tools/recipe chips, demo projects and the user's projects below.
+ * card, tool chips and the user's projects below.
  */
 import { useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { onAuthStateChanged } from "firebase/auth";
 import { AnimatePresence, motion } from "framer-motion";
-import { toast } from "sonner";
 import {
   ArrowRight,
   Bot,
@@ -20,12 +19,8 @@ import {
   Crown,
   FileText,
   Gamepad2,
-  Languages,
   Link2,
-  Music4,
-  Scan,
   Sparkles,
-  Trophy,
   Upload,
   Wand2,
   X,
@@ -45,33 +40,10 @@ import type { Project } from "@/lib/types";
 
 const PROMO_KEY = "cf-promo-dismissed";
 
-/** Well-known Creative Commons sample videos (downloads cost no credits). */
-const DEMO_PROJECTS = [
-  {
-    label: "Gaming stream highlights",
-    icon: Gamepad2,
-    url: "https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
-    title: "Demo: Gaming stream",
-  },
-  {
-    label: "Sports commentary",
-    icon: Trophy,
-    url: "https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoyrides.mp4",
-    title: "Demo: Sports commentary",
-  },
-  {
-    label: "Music interview",
-    icon: Music4,
-    url: "https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4",
-    title: "Demo: Music interview",
-  },
-];
-
 type ToolChip = {
   label: string;
   icon: ComponentType<{ className?: string }>;
-  /** Where a working tool navigates; null = "Soon". */
-  href: string | null;
+  href: string;
   description: string;
 };
 
@@ -81,12 +53,7 @@ const TOOL_CHIPS: ToolChip[] = [
   { label: "Clip gaming streams", icon: Gamepad2, href: "/dashboard/new", description: "Tune the AI for gameplay footage" },
   { label: "Auto-edit talking videos", icon: Bot, href: "/dashboard/new", description: "Best for podcasts & interviews" },
   { label: "Reframe to 9:16", icon: Crop, href: "/dashboard/new", description: "Every render is vertical by default" },
-  { label: "AI B-roll", icon: Clapperboard, href: null, description: "Planned in the clip editor" },
   { label: "Social edits", icon: Link2, href: "/dashboard/connections", description: "Connect YouTube, TikTok, Instagram…" },
-  { label: "Google Drive import", icon: Upload, href: null, description: "Import straight from Drive" },
-  { label: "Upscale resolution", icon: Scan, href: null, description: "Enhance to higher resolution" },
-  { label: "Clean up recording", icon: Sparkles, href: null, description: "Remove noise & filler words" },
-  { label: "Translate & dub", icon: Languages, href: null, description: "Dub clips into other languages" },
 ];
 
 export default function DashboardHome() {
@@ -99,7 +66,6 @@ export default function DashboardHome() {
   const [url, setUrl] = useState("");
   const [mode, setMode] = useState<"clips" | "transcript">("clips");
   const [promoHidden, setPromoHidden] = useState(true);
-  const [showAllRecipes, setShowAllRecipes] = useState(false);
   const [onboardingDismissed, setOnboardingDismissed] = useState(true);
 
   // Per-user dismissal flags (keyed by uid so a shared browser stays tidy).
@@ -238,19 +204,6 @@ export default function DashboardHome() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allStepsDone, showOnboarding]);
 
-  function handleChip(chip: ToolChip) {
-    if (chip.href) {
-      router.push(chip.href);
-      return;
-    }
-    if (chip.label === "AI B-roll" && newestProjectId) {
-      router.push(`/dashboard/projects/${newestProjectId}`);
-      toast.info("AI B-roll lives in the clip editor — open any ready clip.");
-      return;
-    }
-    toast.info(`${chip.label} is coming soon — stay tuned!`);
-  }
-
   function createFromUrl() {
     const link = url.trim();
     if (!link) return;
@@ -261,8 +214,7 @@ export default function DashboardHome() {
     );
   }
 
-  // Returning users get their projects right under the input card — the
-  // marketing sections (recipes, demos) step aside once they've shipped.
+  // Returning users get their projects right under the input card.
   const veteran = (projects?.length ?? 0) > 0;
 
   const projectsBlock = (
@@ -352,7 +304,7 @@ export default function DashboardHome() {
           <div className="flex flex-wrap items-center justify-center gap-3 rounded-xl border bg-muted/50 px-4 py-2.5 text-sm">
             <Crown className="h-4 w-4 text-primary-500" />
             <span className="text-muted-foreground">
-              Unlock watermark-free exports and more clips per video.
+              Unlock more clips per video and scheduled posting.
             </span>
             <Button asChild size="sm" variant="outline" className="border-primary-500/60 text-primary-600 hover:bg-primary-500/10 dark:text-primary-400">
               <Link href="/dashboard/upgrade">Upgrade plan</Link>
@@ -442,18 +394,6 @@ export default function DashboardHome() {
               >
                 <Upload className="h-4 w-4" /> Upload a file
               </Link>
-              <Link
-                href={`/dashboard/new?url=${encodeURIComponent(DEMO_PROJECTS[0].url)}&title=${encodeURIComponent(DEMO_PROJECTS[0].title)}`}
-                className="inline-flex items-center gap-1.5 transition-colors hover:text-primary-600 dark:hover:text-primary-400"
-              >
-                <Sparkles className="h-4 w-4" /> Try a sample project
-              </Link>
-              <span className="inline-flex items-center gap-1.5 cursor-default">
-                <Upload className="h-4 w-4" /> Google Drive
-                <span className="rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
-                  Soon
-                </span>
-              </span>
             </div>
           </div>
         </div>
@@ -479,71 +419,24 @@ export default function DashboardHome() {
       <Reveal delay={0.1}>
         <div className="text-center">
           <div className="mx-auto flex max-w-3xl flex-wrap justify-center gap-2">
-            {(showAllRecipes ? TOOL_CHIPS : TOOL_CHIPS.slice(0, 7)).map((chip, i) => (
+            {TOOL_CHIPS.map((chip, i) => (
               <motion.button
                 key={chip.label}
                 type="button"
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: i * 0.03, duration: 0.25 }}
-                onClick={() => handleChip(chip)}
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm transition-colors",
-                  chip.href
-                    ? "hover:border-primary-500/60 hover:text-primary-600 dark:hover:text-primary-400"
-                    : "text-muted-foreground"
-                )}
+                onClick={() => router.push(chip.href)}
+                className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm transition-colors hover:border-primary-500/60 hover:text-primary-600 dark:hover:text-primary-400"
                 title={chip.description}
               >
                 <chip.icon className="h-3.5 w-3.5 text-primary-500" />
                 {chip.label}
-                {!chip.href && (
-                  <span className="rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
-                    Soon
-                  </span>
-                )}
               </motion.button>
             ))}
           </div>
-          <button
-            type="button"
-            onClick={() => setShowAllRecipes((v) => !v)}
-            className="mt-3 inline-flex items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-primary-600 dark:hover:text-primary-400"
-          >
-            {showAllRecipes ? "Show fewer" : "See all Recipes"}
-            <ArrowRight className={cn("h-3.5 w-3.5 transition-transform", showAllRecipes && "rotate-90")} />
-          </button>
         </div>
       </Reveal>
-
-      {/* Demo projects — onboarding material; veterans don't need it */}
-      {!veteran && (
-        <Reveal delay={0.15}>
-          <section>
-            <h2 className="text-sm font-semibold text-muted-foreground">Start from a demo project</h2>
-            <div className="mt-3 grid gap-3 sm:grid-cols-3">
-              {DEMO_PROJECTS.map((demo) => (
-                <Link
-                  key={demo.title}
-                  href={`/dashboard/new?url=${encodeURIComponent(demo.url)}&title=${encodeURIComponent(demo.title)}`}
-                  className="group overflow-hidden rounded-xl border transition-colors hover:border-primary-500/60"
-                >
-                  <div className="flex h-28 flex-col justify-between bg-muted/60 p-3">
-                    <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-background text-muted-foreground transition-colors group-hover:text-primary-500">
-                      <demo.icon className="h-5 w-5" />
-                    </span>
-                    <p className="text-sm font-semibold">{demo.label}</p>
-                  </div>
-                  <div className="flex items-center justify-between px-3 py-2 text-xs text-muted-foreground">
-                    Use as starting point
-                    <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 group-hover:text-primary-500" />
-                  </div>
-                </Link>
-              ))}
-            </div>
-          </section>
-        </Reveal>
-      )}
 
       {/* Newcomers find their projects at the bottom, below the tour */}
       {!veteran && projectsBlock}

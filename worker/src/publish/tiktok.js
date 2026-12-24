@@ -1,5 +1,7 @@
 const TIKTOK_API = "https://open.tiktokapis.com/v2";
 
+const POLL_MS = Number(process.env.TIKTOK_POLL_MS) || 5000;
+
 const DEFAULT_PRIVACY = process.env.TIKTOK_PRIVACY_LEVEL ?? "PUBLIC_TO_EVERYONE";
 
 /**
@@ -34,8 +36,10 @@ export async function publishToTikTok({ accessToken, caption, videoUrl }) {
   const publishId = initData?.data?.publish_id;
   if (!publishId) throw new Error(`TikTok init error: ${initData?.error?.message ?? "no publish_id"}`);
 
+  // data.status is a plain string and the failure text is data.fail_reason:
+  // https://developers.tiktok.com/doc/content-posting-api-reference-get-video-status
   for (let i = 0; i < 60; i++) {
-    await new Promise((r) => setTimeout(r, 5000));
+    await new Promise((r) => setTimeout(r, POLL_MS));
     const statusRes = await fetch(`${TIKTOK_API}/post/publish/status/fetch/`, {
       method: "POST",
       headers: {
@@ -44,19 +48,31 @@ export async function publishToTikTok({ accessToken, caption, videoUrl }) {
       },
       body: JSON.stringify({ publish_id: publishId }),
     });
-    const statusData = await statusRes.json();
-    const publishStatus = statusData?.data?.status?.publish_status;
-    if (publishStatus === "PUBLISH_COMPLETE") {
-      const videoId = statusData?.data?.publish_id ?? publishId;
+    if (statusRes.status === 401 || statusRes.status === 403) {
+      // Asking again won't help, and the video may well be up already.
+      throw new Error(
+        `TikTok accepted the video but then refused to say whether it posted (HTTP ${statusRes.status}). Check your TikTok profile before posting it again.`
+      );
+    }
+    const body = await statusRes.text();
+    let data;
+    try {
+      data = JSON.parse(body)?.data;
+    } catch {
+      continue; // a gateway error page, not an answer
+    }
+    if (data?.status === "PUBLISH_COMPLETE") {
+      // Post ids are too long for a JS number, so take the digits as text. The
+      // list stays empty until TikTok's moderation has passed the post.
+      const postId = /"publicaly_available_post_id"\s*:\s*\[\s*"?(\d+)/.exec(body)?.[1];
       return {
-        externalId: videoId,
-        externalUrl: `https://www.tiktok.com/@me/video/${videoId}`,
+        externalId: postId ?? publishId,
+        externalUrl: postId ? `https://www.tiktok.com/@me/video/${postId}` : null,
       };
     }
-    if (publishStatus === "PUBLISH_FAILED") {
-      throw new Error(`TikTok publish failed: ${JSON.stringify(statusData?.data?.status?.fail_code ?? {})}`);
+    if (data?.status === "FAILED") {
+      throw new Error(`TikTok publish failed: ${data.fail_reason || "no reason given"}`);
     }
-    if (i === 59) throw new Error("TikTok publish timed out");
   }
-  throw new Error("TikTok publish timed out");
+  throw new Error("TikTok didn't confirm the post within 5 minutes. Check your TikTok profile before posting it again.");
 }
