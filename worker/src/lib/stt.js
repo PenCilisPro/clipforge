@@ -7,8 +7,10 @@ import { LOOP_RATIO_UNSPACED, segmentsToWords } from "./sttWords.js";
 /**
  * Speech to text on free allowances only.
  *
- * Whisper large v3 turbo, on Cloudflare Workers AI first and Groq's free plan
- * second. Both give word timings and cover Thai. When every allowance is used
+ * Thai goes to a model made for Thai, on our own Modal app (modal/thai_stt.py):
+ * it gets about half as many words wrong as Whisper. Everything else, and Thai
+ * when that isn't there, goes to Whisper large v3 on Cloudflare Workers AI or
+ * Groq's free plan. All of them give word timings. When every allowance is used
  * up, transcribeSlice throws FreeLimitError with the time the next one opens;
  * the worker parks the job until then. Nothing here can fall back to a paid
  * service.
@@ -64,6 +66,23 @@ function languageCode(raw) {
 const UNSPACED_LANGUAGES = new Set(["th", "lo", "km", "my", "ja", "zh"]);
 
 const PROVIDERS = {
+  thai: {
+    ready: () => Boolean(env.modalRenderUrl && env.modalRenderSecret),
+    raw: true, // takes the PCM itself: nothing to encode, nothing lost
+    async call(pcm) {
+      const res = await fetch(`${env.modalRenderUrl.trim().replace(/\/+$/, "")}/transcribe`, {
+        method: "POST",
+        headers: { "Content-Type": "application/octet-stream", "X-Render-Secret": env.modalRenderSecret },
+        body: pcm,
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      const body = await res.text();
+      // 404: the Modal app was deployed before it could transcribe.
+      if (!res.ok) throw httpError("Modal", res.status, body);
+      return { segments: JSON.parse(body).segments ?? [], language: "th" };
+    },
+  },
+
   cloudflare: {
     ready: () => Boolean(env.cloudflareAccountId && env.cloudflareAiToken),
     async call(mp3, language) {
@@ -147,12 +166,12 @@ const PROVIDERS = {
 
 /**
  * Configured providers, in the order they are used. OpenAI's turbo model, the
- * only one Cloudflare has, lost accuracy on Thai, so Thai goes to Groq's full
- * model first where a key for it is set.
+ * only one Cloudflare has, lost accuracy on Thai, so where the Thai model isn't
+ * set up Groq's full model goes first, if there is a key for it.
  */
 export function sttProviders(language = null) {
-  const names = Object.keys(PROVIDERS);
-  if (UNSPACED_LANGUAGES.has(language)) names.reverse();
+  const names = UNSPACED_LANGUAGES.has(language) ? ["groq", "cloudflare"] : ["cloudflare", "groq"];
+  if (language === "th") names.unshift("thai");
   const wanted = env.sttProvider && env.sttProvider !== "auto" ? [env.sttProvider] : names;
   return wanted.filter((name) => PROVIDERS[name]?.ready());
 }
@@ -161,8 +180,8 @@ export function sttProviders(language = null) {
  * Call before touching the video. Throws when nothing is set up, and
  * FreeLimitError when no allowance has room for even one slice right now.
  */
-export async function assertSttAvailable(sliceSeconds) {
-  const names = sttProviders();
+export async function assertSttAvailable(sliceSeconds, language = null) {
+  const names = sttProviders(language);
   if (names.length === 0) {
     const err = new Error(
       "Transcription isn't set up on the server: CLOUDFLARE_AI_API_TOKEN (or GROQ_API_KEY) is missing."
@@ -193,11 +212,21 @@ async function book(name, seconds) {
  * @returns {{ words: {word,start,end}[], language: string|null, provider: string }}
  */
 export async function transcribeSlice(pcm, seconds, { offset = 0, language = null } = {}) {
-  const mp3 = await encodeSpeechMp3(pcm);
+  const heard = await runSlice(sttProviders(language), pcm, seconds, { offset, language });
+  if (language || heard.language !== "th" || sttProviders("th")[0] !== "thai") return heard;
+  // Whisper found out that it's Thai; now let the Thai model write it down.
+  return runSlice(["thai"], pcm, seconds, { offset, language: "th" }).catch((err) => {
+    console.warn(`[stt] keeping Whisper's Thai for this part: ${err.message}`);
+    return heard;
+  });
+}
+
+async function runSlice(providers, pcm, seconds, { offset, language }) {
+  let mp3 = null;
   const waits = [];
   let lastError = null;
 
-  for (const name of sttProviders(language)) {
+  for (const name of providers) {
     for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
       if (attempt > 0) await sleep(RETRY_DELAYS_MS[attempt - 1]);
       const wait = await book(name, seconds);
@@ -206,7 +235,8 @@ export async function transcribeSlice(pcm, seconds, { offset = 0, language = nul
         break;
       }
       try {
-        const out = await PROVIDERS[name].call(mp3, language);
+        const { raw, call } = PROVIDERS[name];
+        const out = await call(raw ? pcm : (mp3 ??= await encodeSpeechMp3(pcm)), language);
         const spoken = language ?? out.language;
         return {
           words: segmentsToWords(out.segments, { language: spoken, offset, maxEnd: seconds }),

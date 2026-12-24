@@ -61,10 +61,6 @@ export async function processTranscribe(job, { signal } = {}) {
   let pcmFile = null;
 
   try {
-    // Before anything heavy or charged: is there free allowance to work with?
-    await assertSttAvailable(MAX_SLICE_SECONDS);
-    await setJobStatus(jobRowId, "active");
-
     const { data: project, error } = await supabaseAdmin
       .from("projects")
       .select("id, user_id, original_video_path, duration_seconds, project_mode, language")
@@ -73,6 +69,10 @@ export async function processTranscribe(job, { signal } = {}) {
     if (error || !project?.original_video_path) {
       throw new Error("Source video not found — download/upload must run first");
     }
+    const language = project.language && project.language !== "auto" ? project.language : env.sttLanguage;
+    // Before anything heavy or charged: is there free allowance to work with?
+    await assertSttAvailable(MAX_SLICE_SECONDS, language);
+    await setJobStatus(jobRowId, "active");
 
     await ensureTmpDir();
 
@@ -333,10 +333,10 @@ export async function processTranscribe(job, { signal } = {}) {
       await commitDuration(durationSeconds);
     }
 
-    const { words, envelope, language } = await transcribePcm(pcmFile, pcmBytes, {
+    const { words, envelope, language: spoken } = await transcribePcm(pcmFile, pcmBytes, {
       projectId,
       signal,
-      language: project.language && project.language !== "auto" ? project.language : env.sttLanguage,
+      language,
       log: (msg) => job.log(msg),
     });
 
@@ -352,7 +352,7 @@ export async function processTranscribe(job, { signal } = {}) {
     const transcriptJson = {
       transcript: joinWords(words.map((w) => w.word)),
       words,
-      language,
+      language: spoken,
       audio_envelope: { hop: 1, db: envelope },
     };
     const { error: updateError } = await supabaseAdmin

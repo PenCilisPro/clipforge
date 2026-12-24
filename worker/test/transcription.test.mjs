@@ -123,3 +123,50 @@ test("free limits: Groq waits for the hour, then the day", () => {
   const allDay = Array.from({ length: 58 }, (_, i) => [now - 20 * 60 * min + i * 5 * min, 120]);
   assert.equal(earliestSlot(allDay, limits, 120, now), now + 4 * 60 * min + 1000);
 });
+
+test("Thai goes to the Thai model, also when the language had to be found out", async () => {
+  const { registerHooks } = await import("node:module");
+  const store = `const m = new Map();
+    export const upload = async (k, v) => void m.set(k, v);
+    export const downloadBuffer = async (k) => m.get(k) ?? Promise.reject(Object.assign(new Error("none"), { name: "NoSuchKey" }));`;
+  const fakes = { "/r2.js": store, "/ffmpeg.js": "export const encodeSpeechMp3 = async (pcm) => pcm;" };
+  const hooks = registerHooks({
+    resolve(s, c, next) {
+      const fake = Object.keys(fakes).find((name) => s.endsWith(name));
+      return fake ? { url: `data:text/javascript,${encodeURIComponent(fakes[fake])}`, shortCircuit: true } : next(s, c);
+    },
+  });
+  Object.assign(process.env, {
+    MODAL_RENDER_URL: "https://x.modal.run/", MODAL_RENDER_SECRET: "s",
+    CLOUDFLARE_ACCOUNT_ID: "a", CLOUDFLARE_AI_API_TOKEN: "t", STT_RETRY_DELAYS_MS: "0",
+  });
+  const { transcribeSlice } = await import("../src/lib/stt.js");
+  let modal = 200;
+  let spoken = "th";
+  let asked = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const isModal = String(url).includes("modal.run/transcribe");
+    asked.push(isModal ? "modal" : "cloudflare");
+    if (isModal) return Response.json({ segments: [{ text: "สวัสดี", start: 0, end: 1 }] }, { status: modal });
+    return Response.json({ result: { segments: [{ text: "ซาวัดดี", start: 0, end: 1 }], transcription_info: { language: spoken } } });
+  };
+  const run = async (language) => {
+    asked = [];
+    const out = await transcribeSlice(Buffer.alloc(32000), 1, { language });
+    return [asked.join(" "), out.provider, out.language, joinWords(out.words.map((w) => w.word))];
+  };
+  try {
+    assert.deepEqual(await run("th"), ["modal", "thai", "th", "สวัสดี"]);
+    assert.deepEqual(await run(null), ["cloudflare modal", "thai", "th", "สวัสดี"]);
+    modal = 404; // the Modal app is an older one
+    assert.deepEqual(await run("th"), ["modal cloudflare", "cloudflare", "th", "ซาวัดดี"]);
+    assert.deepEqual(await run(null), ["cloudflare modal", "cloudflare", "th", "ซาวัดดี"]);
+    spoken = "en";
+    assert.equal((await run(null))[0], "cloudflare");
+    assert.equal((await run("en"))[0], "cloudflare");
+  } finally {
+    globalThis.fetch = real;
+    hooks.deregister();
+  }
+});

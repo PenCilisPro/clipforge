@@ -8,6 +8,9 @@
  *    which is why this counter exists and why the cap can't be raised past
  *    the free allowance.
  *    https://developers.cloudflare.com/workers-ai/platform/pricing/
+ *  - Modal Starter plan: $30 of compute a month. An hour of Thai takes about
+ *    $0.01 of it, so 10 hours a day leaves nearly all of it for rendering.
+ *    https://modal.com/pricing
  *  - Groq free plan: 10 requests a minute, 100 a day, 30 min of audio an hour,
  *    2 h a day. Past that it answers 429.
  *    https://console.groq.com/docs/rate-limits
@@ -29,6 +32,7 @@ function cloudflareDailySeconds() {
 /** Limits per provider. `utcDay` resets at 00:00 UTC; the others roll. */
 export function limitsFor(provider) {
   if (provider === "cloudflare") return [{ utcDay: true, seconds: cloudflareDailySeconds() }];
+  if (provider === "thai") return [{ windowMs: DAY, seconds: 10 * 3600 }];
   if (provider === "groq") {
     return [
       { windowMs: MINUTE, requests: 9 },

@@ -24,6 +24,22 @@ use allowed); OpenCV is Apache 2.0.
 Tests: `python3 -m unittest modal/test_reframe.py` (needs
 `opencv-python-headless`) and `node --test worker/test/reframe.test.mjs`.
 
+## Thai transcription
+
+`modal/thai_stt.py` writes down Thai speech with a model made for Thai, and the
+worker sends Thai videos there first. It needs no key or setting of its own:
+deploying this app is enough. An hour of speech costs about $0.01 of compute.
+
+On ten minutes of read-aloud Thai (Google FLEURS) it got 19% of the words wrong,
+where Whisper large-v2 got 36%. English words come out in Thai letters.
+
+The model (`icefall-asr-gigaspeech2-th-zipformer`) and sherpa-onnx, which runs
+it, are Apache 2.0; Silero VAD is MIT. The speech the model learned from,
+GigaSpeech 2, was shared for non-commercial research and education only. To go
+without it, delete the `/transcribe` endpoint: the worker then uses Whisper.
+
+Tests: `python3 modal/test_thai_stt.py` (needs `numpy`).
+
 ---
 
 ## 1. Install the Modal client (once)

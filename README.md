@@ -116,7 +116,7 @@ Requires a local **Redis** (`docker run -p 6379:6379 redis:7`) and **FFmpeg** (b
 | Feature | Keys |
 |---|---|
 | URL download | RapidAPI key + downloader endpoint (`RAPIDAPI_KEY`, `RAPIDAPI_HOST`, `RAPIDAPI_DOWNLOADER_URL`) |
-| Transcription | `CLOUDFLARE_AI_API_TOKEN` (Workers AI free allowance, about 3.4 hours of video a day), optionally `GROQ_API_KEY` (Groq free plan; recommended for Thai, which it hears better) |
+| Transcription | `CLOUDFLARE_AI_API_TOKEN` (Workers AI free allowance, about 3.4 hours of video a day), optionally `GROQ_API_KEY` (Groq free plan). Thai goes to the Modal renderer's own Thai model when `MODAL_RENDER_URL` is set ([modal/README.md](modal/README.md)) |
 | AI clip detection | z.ai / Zhipu GLM (`ZAI_API_KEY`, optional `ZAI_API_BASE_URL`, `ZAI_MODEL`; default model `glm-4.5-flash` — free tier) |
 | Rendering | `RENDER_PROVIDER=local` — ffmpeg renders on the worker itself: no usage credits, no watermark (uses worker CPU; `RENDER_THREADS` raises parallelism; quality via `RENDER_PRESET`=fast default, `RENDER_CRF`=18 default, `RENDER_AUDIO_BITRATE`=192k). Or cloud: **Modal** (`MODAL_RENDER_URL` + `MODAL_RENDER_SECRET` — free-tier serverless ffmpeg running this repo's own renderer, no watermark, see [modal/README.md](modal/README.md)), Creatomate (`CREATOMATE_API_KEY`; `RENDER_FRAME_RATE` up to 60) or Shotstack (`SHOTSTACK_API_KEY`) — the last two are metered per render |
 | Publishing | `YOUTUBE_CLIENT_ID/SECRET`, `META_APP_ID/SECRET` (IG + FB), `TIKTOK_CLIENT_KEY/SECRET` |
