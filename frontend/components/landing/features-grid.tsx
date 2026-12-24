@@ -1,11 +1,14 @@
 /* eslint-disable @next/next/no-img-element */
 "use client";
 
+import { useRef, useState } from "react";
+import { motion, useMotionValueEvent, useTransform, type MotionValue } from "framer-motion";
 import { Cloud, Palette } from "lucide-react";
 
 import { FadeIn, SectionHeading } from "@/components/landing/fade-in";
-import { ClipFrame, MOMENTS, tc } from "@/components/landing/edit-bay";
+import { ClipFrame, CropShade, MOMENTS, tc } from "@/components/landing/edit-bay";
 import { PlatformIcon, type Platform } from "@/components/landing/platform-icons";
+import { useScrollPlay } from "@/components/landing/use-scroll-play";
 import { stock } from "@/lib/stock";
 import { cn } from "@/lib/utils";
 
@@ -37,10 +40,44 @@ function MediaCard({
   );
 }
 
-/** Ranked moments, best first. */
-function MomentsMedia() {
+/** A moment's score, counting up as its bar fills. */
+function Score({
+  play,
+  score,
+  order,
+}: {
+  play: MotionValue<number>;
+  score: number;
+  order: number;
+}) {
+  const fill = useTransform(play, [0.35 + order * 0.15, 0.7 + order * 0.15], [0, 1]);
+  const count = useTransform(fill, (v) => Math.round(v * score));
   return (
-    <div className="absolute inset-0 flex flex-col justify-center divide-y divide-white/[0.06] p-6 md:p-8">
+    <div className="flex shrink-0 items-center gap-2 sm:w-24">
+      <div className="hidden h-1 flex-1 overflow-hidden rounded-full bg-white/10 sm:block">
+        <div style={{ width: `${score}%` }} className="h-full">
+          <motion.div
+            className={cn(
+              "h-full origin-left rounded-full",
+              order === 0 ? "bg-primary" : "bg-white/40"
+            )}
+            style={{ scaleX: fill }}
+          />
+        </div>
+      </div>
+      <motion.span className="w-4 text-right font-mono text-xs tabular-nums text-[#ededed]">
+        {count}
+      </motion.span>
+    </div>
+  );
+}
+
+/** Ranked moments, best first, scored as the card scrolls in. */
+function MomentsMedia() {
+  const ref = useRef<HTMLDivElement>(null);
+  const play = useScrollPlay(ref, ["start 1", "end 0.8"]);
+  return (
+    <div ref={ref} className="absolute inset-0 flex flex-col justify-center divide-y divide-white/[0.06] p-6 md:p-8">
       {MOMENTS.map((m, i) => (
         <div
           key={m.n}
@@ -61,30 +98,27 @@ function MomentsMedia() {
               {tc(m.start)} → {tc(m.end)}
             </p>
           </div>
-          <div className="flex shrink-0 items-center gap-2 sm:w-24">
-            <div className="hidden h-1 flex-1 overflow-hidden rounded-full bg-white/10 sm:block">
-              <div
-                className={cn("h-full rounded-full", i === 0 ? "bg-primary" : "bg-white/40")}
-                style={{ width: `${m.score}%` }}
-              />
-            </div>
-            <span className="font-mono text-xs tabular-nums text-[#ededed]">
-              {m.score}
-            </span>
-          </div>
+          <Score play={play} score={m.score} order={i} />
         </div>
       ))}
     </div>
   );
 }
 
-/** One clip close up, with the caption presets beside it. */
+/** One clip close up, its words lit in turn, with the presets beside it. */
 function CaptionsMedia() {
   const presets = ["Classic", "Karaoke", "Bold Pop"];
+  const ref = useRef<HTMLDivElement>(null);
+  const play = useScrollPlay(ref, ["end 1", "start 0.15"]);
+  const words = MOMENTS[1].words.length;
+  const [spoken, setSpoken] = useState(MOMENTS[1].spoken);
+  useMotionValueEvent(play, "change", (v) =>
+    setSpoken(Math.min(words - 1, Math.floor(v * words)))
+  );
   return (
-    <div className="absolute inset-0 flex items-center justify-center gap-6 p-6">
+    <div ref={ref} className="absolute inset-0 flex items-center justify-center gap-6 p-6">
       <ClipFrame
-        moment={{ ...MOMENTS[1], image: "headphones", crop: undefined }}
+        moment={{ ...MOMENTS[1], image: "headphones", crop: undefined, spoken }}
         className="h-[240px] w-auto shadow-[0_24px_48px_-16px_rgba(0,0,0,0.6)]"
         captionClassName="text-[20px]"
       />
@@ -107,10 +141,13 @@ function CaptionsMedia() {
   );
 }
 
-/** A wide frame with the vertical crop box over the speaker. */
+/** A wide frame whose vertical crop box moves onto the speaker. */
 function ReframeMedia() {
+  const ref = useRef<HTMLDivElement>(null);
+  const play = useScrollPlay(ref, ["start 0.9", "end 0.85"]);
+  const x = useTransform(play, [0.2, 0.9], ["-82%", "0%"]);
   return (
-    <div className="absolute inset-0 flex items-center justify-center p-6 md:p-8">
+    <div ref={ref} className="absolute inset-0 flex items-center justify-center p-6 md:p-8">
       <div className="relative aspect-video w-full max-w-[480px] overflow-hidden rounded-xl">
         <img
           src={stock("studioGuest", 960, 540, "crop=entropy")}
@@ -118,13 +155,15 @@ function ReframeMedia() {
           loading="lazy"
           className="absolute inset-0 h-full w-full object-cover"
         />
-        {/* dim everything outside the 9:16 window */}
-        <div className="absolute inset-y-0 left-0 w-[30%] bg-black/65" />
-        <div className="absolute inset-y-0 right-0 w-[38.4%] bg-black/65" />
-        <div className="absolute inset-y-0 left-[30%] w-[31.6%] rounded-sm border-2 border-primary" />
-        <span className="absolute bottom-2 left-[30%] ml-2 rounded bg-black/70 px-1.5 py-0.5 font-mono text-[11px] text-white">
-          1080×1920
-        </span>
+        <motion.div
+          style={{ x }}
+          className="absolute inset-y-0 left-[30%] w-[31.6%] border-2 border-primary"
+        >
+          <CropShade />
+          <span className="absolute bottom-1.5 left-1.5 rounded bg-black/70 px-1.5 py-0.5 font-mono text-[11px] text-white">
+            1080×1920
+          </span>
+        </motion.div>
       </div>
     </div>
   );
@@ -138,11 +177,33 @@ const WEEK: { day: string; posts: { m: number; p: Platform; t: string }[] }[] = 
   { day: "Fri", posts: [{ m: 0, p: "facebook", t: "09:00" }] },
 ];
 
-/** A week of scheduled clips. */
-function ScheduleMedia() {
+/** One post, dropping into its day in turn. */
+function Post({
+  play,
+  order,
+  children,
+}: {
+  play: MotionValue<number>;
+  order: number;
+  children: React.ReactNode;
+}) {
+  const range = [0.1 + order * 0.15, 0.4 + order * 0.15];
+  const opacity = useTransform(play, range, [0, 1]);
+  const y = useTransform(play, range, [-24, 0]);
   return (
-    <div className="absolute inset-0 grid grid-cols-5 gap-2 p-6 md:p-8">
-      {WEEK.map((d) => (
+    <motion.div className="mt-2" style={{ opacity, y }}>
+      {children}
+    </motion.div>
+  );
+}
+
+/** A week that fills up with scheduled clips. */
+function ScheduleMedia() {
+  const ref = useRef<HTMLDivElement>(null);
+  const play = useScrollPlay(ref, ["start 0.9", "end 0.85"]);
+  return (
+    <div ref={ref} className="absolute inset-0 grid grid-cols-5 gap-2 p-6 md:p-8">
+      {WEEK.map((d, day) => (
         <div
           key={d.day}
           className="flex flex-col rounded-xl border border-white/[0.06] bg-white/[0.02] p-2"
@@ -151,7 +212,7 @@ function ScheduleMedia() {
           {d.posts.map((post) => {
             const m = MOMENTS[post.m];
             return (
-              <div key={post.t} className="mt-2">
+              <Post key={post.t} play={play} order={day}>
                 <img
                   src={stock(m.image, 120, 213, m.crop)}
                   alt=""
@@ -162,7 +223,7 @@ function ScheduleMedia() {
                   <PlatformIcon name={post.p} className="h-3 w-3 text-[#ededed]" />
                   <span className="font-mono text-[11px] text-[#a1a1a6]">{post.t}</span>
                 </div>
-              </div>
+              </Post>
             );
           })}
         </div>

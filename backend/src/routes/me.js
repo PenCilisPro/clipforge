@@ -16,7 +16,7 @@ router.get("/api/me", requireAuth, async (req, res, next) => {
   try {
     const userId = req.user.id;
     // Loaded by the layout, the dashboard and settings at the same moment.
-    const body = await cached(userId, "me", ME_TTL_MS, async () => {
+    const body = await cached(userId, req.user.unconfirmedAdmin ? "me:unconfirmed" : "me", ME_TTL_MS, async () => {
       // Refill credits to the plan's monthly allotment when the window elapsed.
       await ensureMonthlyCredits(userId);
       const { data, error } = await supabaseAdmin
@@ -25,10 +25,13 @@ router.get("/api/me", requireAuth, async (req, res, next) => {
         .eq("id", userId)
         .single();
       if (error) throw error;
-      const isAdmin = env.adminEmails.includes((data.email ?? "").toLowerCase());
+      // From the verified sign-in, not from the stored profile.
+      const isAdmin = env.adminEmails.includes(req.user.email);
       // Admins are always on Pro, even if the profile sync hasn't landed yet.
       const profile = isAdmin && data.plan !== "pro" ? { ...data, plan: "pro" } : data;
-      return { profile: { ...profile, is_admin: isAdmin } };
+      return {
+        profile: { ...profile, is_admin: isAdmin, confirm_email_for_admin: req.user.unconfirmedAdmin },
+      };
     });
     res.json(body);
   } catch (err) {

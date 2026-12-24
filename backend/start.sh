@@ -35,6 +35,20 @@
 # container's ROLE to api.
 ROLE="${ROLE:-all}"
 
+# The API and the worker share a secret that proves a "render finished" call is
+# genuine. If none is set, or it is still the sample value from the public
+# repo, make one here so both halves get the same one. With the halves in two
+# containers they can't share it: callbacks are then refused and the worker
+# picks finished renders up by polling, so set RENDER_WEBHOOK_SECRET on both.
+RENDER_WEBHOOK_SECRET="${RENDER_WEBHOOK_SECRET:-$SHOTSTACK_WEBHOOK_SECRET}"
+case "$RENDER_WEBHOOK_SECRET" in
+  ""|change-me*|dev-insecure*|"<"*)
+    echo "[start] RENDER_WEBHOOK_SECRET is not set to a real value: using a random one until the next restart."
+    RENDER_WEBHOOK_SECRET="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+    ;;
+esac
+export RENDER_WEBHOOK_SECRET
+
 locate_worker_entry() {
   for candidate in /worker/src/index.js "$(dirname "$0")/../worker/src/index.js"; do
     if [ -f "$candidate" ]; then

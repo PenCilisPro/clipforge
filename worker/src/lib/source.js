@@ -13,6 +13,37 @@ import { download, downloadBuffer, headSize, listByPrefix, uploadCompositeStream
 const MANIFEST_SUFFIX = "/manifest.json";
 const BUCKET = "source-videos";
 
+// The API checks the size of a normal upload, but a split upload is only a
+// small manifest to it, so its limits are checked here. Same 1 GB cap as
+// backend/src/routes/projects.js.
+const MAX_SOURCE_BYTES = 1024 * 1024 * 1024;
+const MAX_MANIFEST_BYTES = 64 * 1024;
+const MAX_PARTS = 250;
+
+async function readManifest(project) {
+  const key = `${BUCKET}/${project.original_video_path}`;
+  if ((await headSize(key)) > MAX_MANIFEST_BYTES) throw new Error("Split upload manifest is too large");
+  const manifest = JSON.parse((await downloadBuffer(key)).toString("utf8"));
+  const parts = Array.isArray(manifest?.parts) ? manifest.parts : [];
+  if (parts.length === 0) throw new Error("Split upload manifest has no parts");
+  if (parts.length > MAX_PARTS) throw new Error("Split upload has too many parts");
+
+  const sources = [];
+  let total = 0;
+  for (const part of parts) {
+    if (!String(part ?? "").startsWith(`${project.user_id}/`)) {
+      throw new Error(`Upload part ${part} does not belong to the project owner`);
+    }
+    const partKey = `${BUCKET}/${part}`;
+    const size = await headSize(partKey);
+    if (size <= 0) throw new Error(`Upload part ${part} is empty or missing`);
+    total += size;
+    if (total > MAX_SOURCE_BYTES) throw new Error("This video is larger than the 1 GB upload limit");
+    sources.push({ key: partKey, size });
+  }
+  return sources;
+}
+
 export function isSplitSource(path) {
   return String(path ?? "").endsWith(MANIFEST_SUFFIX);
 }
@@ -48,18 +79,9 @@ export async function fetchSourceVideo(project, localPath) {
     return localPath;
   }
 
-  const manifest = JSON.parse(
-    (await downloadBuffer(`${BUCKET}/${path}`)).toString("utf8")
-  );
-  const parts = Array.isArray(manifest.parts) ? manifest.parts : [];
-  if (parts.length === 0) throw new Error("Split upload manifest has no parts");
-
   let first = true;
-  for (const part of parts) {
-    if (!String(part ?? "").startsWith(`${project.user_id}/`)) {
-      throw new Error(`Upload part ${part} does not belong to the project owner`);
-    }
-    await downloadToFile(`${BUCKET}/${part}`, localPath, { append: !first });
+  for (const { key } of await readManifest(project)) {
+    await downloadToFile(key, localPath, { append: !first });
     first = false;
   }
   return localPath;
@@ -78,22 +100,7 @@ export async function assembleSplitSourceInR2(project, canonicalPath) {
   const path = project.original_video_path;
   if (!isSplitSource(path)) throw new Error("Source is not a split upload");
 
-  const manifest = JSON.parse(
-    (await downloadBuffer(`${BUCKET}/${path}`)).toString("utf8")
-  );
-  const parts = Array.isArray(manifest.parts) ? manifest.parts : [];
-  if (parts.length === 0) throw new Error("Split upload manifest has no parts");
-
-  const sources = [];
-  for (const part of parts) {
-    if (!String(part ?? "").startsWith(`${project.user_id}/`)) {
-      throw new Error(`Upload part ${part} does not belong to the project owner`);
-    }
-    const key = `${BUCKET}/${part}`;
-    const size = await headSize(key);
-    if (size <= 0) throw new Error(`Upload part ${part} is empty or missing`);
-    sources.push({ key, size });
-  }
+  const sources = await readManifest(project);
   return uploadCompositeStream(`${BUCKET}/${canonicalPath}`, sources, "video/mp4");
 }
 

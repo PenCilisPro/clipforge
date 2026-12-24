@@ -1,26 +1,17 @@
 "use client";
 
-import { motion, useReducedMotion } from "framer-motion";
-
 import { EditBay } from "@/components/landing/edit-bay";
 import { LinkField, useLinkIntake } from "@/components/landing/link-intake";
 import { PlatformIcon, type Platform } from "@/components/landing/platform-icons";
 
-const EASE = [0.22, 1, 0.36, 1] as const;
+// Plain CSS, so the headline and link field show before any script has loaded.
+const ENTER = "motion-safe:animate-fade-up";
+const after = (ms: number) => ({ animationDelay: `${ms}ms` });
+
 const PLATFORMS: Platform[] = ["tiktok", "shorts", "instagram", "facebook"];
 
 export function Hero() {
-  const reduce = useReducedMotion();
   const intake = useLinkIntake();
-
-  const enter = (delay: number) =>
-    reduce
-      ? {}
-      : {
-          initial: { opacity: 0, y: 8 },
-          animate: { opacity: 1, y: 0 },
-          transition: { duration: 0.5, delay, ease: EASE },
-        };
 
   return (
     <section className="relative overflow-hidden pb-24 pt-20 md:pb-32 md:pt-28">
@@ -31,35 +22,34 @@ export function Hero() {
       />
       <div className="container">
         <div className="mx-auto flex max-w-5xl flex-col items-center text-center">
-          <motion.h1
-            {...enter(0)}
-            className="text-[44px] font-bold leading-[1.02] tracking-[-0.035em] sm:text-[64px] lg:text-[80px]"
+          <h1
+            className={`${ENTER} text-[44px] font-bold leading-[1.02] tracking-[-0.035em] sm:text-[64px] lg:text-[80px]`}
           >
             Long videos in.
             <br />
             <span className="text-primary">Ready-to-post clips out.</span>
-          </motion.h1>
+          </h1>
 
-          <motion.p
-            {...enter(0.05)}
-            className="mt-6 max-w-2xl text-lg leading-8 text-muted-foreground md:text-xl"
+          <p
+            style={after(50)}
+            className={`${ENTER} mt-6 max-w-2xl text-lg leading-8 text-muted-foreground md:text-xl`}
           >
             Paste a podcast, webinar or YouTube link. ClipForge picks the best
             moments, reframes them to 9:16, adds word-by-word captions and
             schedules them for you.
-          </motion.p>
+          </p>
 
-          <motion.div
-            {...enter(0.1)}
+          <div
             id="hero-intake"
-            className="mt-10 w-full max-w-2xl rounded-full shadow-[0_16px_48px_-16px_rgba(0,0,0,0.5)]"
+            style={after(100)}
+            className={`${ENTER} mt-10 w-full max-w-2xl rounded-full shadow-[0_16px_48px_-16px_rgba(0,0,0,0.5)]`}
           >
             <LinkField id="hero-url" intake={intake} />
-          </motion.div>
+          </div>
 
-          <motion.div
-            {...enter(0.15)}
-            className="mt-5 flex flex-wrap items-center justify-center gap-x-6 gap-y-3 text-sm text-muted-foreground"
+          <div
+            style={after(150)}
+            className={`${ENTER} mt-5 flex flex-wrap items-center justify-center gap-x-6 gap-y-3 text-sm text-muted-foreground`}
           >
             <span className="flex items-center gap-3">
               Posts to
@@ -67,21 +57,15 @@ export function Hero() {
                 <PlatformIcon key={p} name={p} className="h-4 w-4 text-foreground/70" />
               ))}
             </span>
-          </motion.div>
+          </div>
         </div>
 
-        <motion.div
-          {...(reduce
-            ? {}
-            : {
-                initial: { opacity: 0, y: 16 },
-                animate: { opacity: 1, y: 0 },
-                transition: { duration: 0.7, delay: 0.2, ease: EASE },
-              })}
-          className="mx-auto mt-16 max-w-[1200px] md:mt-20"
+        <div
+          style={after(200)}
+          className={`${ENTER} mx-auto mt-16 max-w-[1200px] md:mt-20`}
         >
           <EditBay />
-        </motion.div>
+        </div>
       </div>
     </section>
   );

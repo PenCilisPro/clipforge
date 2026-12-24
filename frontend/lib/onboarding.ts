@@ -81,7 +81,7 @@ const AUTH_ERRORS: Record<string, string> = {
   "auth/weak-password": "Use a password with at least 8 characters.",
   "auth/invalid-credential": "Wrong email or password. Check both and try again.",
   "auth/wrong-password": "Wrong email or password. Check both and try again.",
-  "auth/user-not-found": "No account uses that email. Check it, or create an account.",
+  "auth/user-not-found": "Wrong email or password. Check both and try again.",
   "auth/too-many-requests": "Too many attempts. Wait a minute, then try again.",
   "auth/network-request-failed": "Couldn't reach the server. Check your connection and try again.",
   "auth/popup-closed-by-user": "Google sign-in was closed before it finished. Try again when you're ready.",

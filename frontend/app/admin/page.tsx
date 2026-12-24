@@ -21,7 +21,6 @@ import { toast } from "sonner";
 import { apiFetch } from "@/lib/api";
 import { refreshBranding } from "@/lib/branding";
 import { publicAssetUrl } from "@/lib/storage";
-import { isAdminEmail } from "@/lib/admin";
 import { PLAN_ICON_KEYS, planIcon } from "@/lib/plan-icons";
 import { FEEDBACK_CATEGORIES, categoryLabel } from "@/lib/feedback";
 import { createClient } from "@/lib/supabase/client";
@@ -194,9 +193,9 @@ export default function AdminPage() {
       const {
         data: { user },
       } = await createClient().auth.getUser();
-      const isAdmin = isAdminEmail(user?.email);
-      setAuthorized(isAdmin);
-      if (isAdmin) await load();
+      // The layout only renders this page for admins, and the API checks again.
+      setAuthorized(Boolean(user));
+      if (user) await load();
       else setLoading(false);
     })();
   }, [load]);
