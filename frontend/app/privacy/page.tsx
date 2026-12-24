@@ -18,6 +18,10 @@ const PROCESSORS: { name: string; purpose: string }[] = [
   { name: "Creatomate, Shotstack, Modal", purpose: "rendering clips" },
   { name: "Pexels, Pixabay", purpose: "stock B-roll footage" },
   { name: "Jamendo", purpose: "background music catalog" },
+  {
+    name: "Your browser's notification service (Google, Apple, Mozilla or Microsoft)",
+    purpose: "delivering alerts, encrypted, if you turn them on",
+  },
 ];
 
 export default function PrivacyPage() {
@@ -53,6 +57,11 @@ export default function PrivacyPage() {
             <strong className="text-foreground">Usage and billing data:</strong> projects, credit
             usage, plan, upgrade requests, and feedback you send us (including screenshots you
             attach).
+          </li>
+          <li>
+            <strong className="text-foreground">Alerts:</strong> if you turn them on, the address
+            your browser gives us for sending them. We delete it when you turn alerts off or sign
+            out.
           </li>
           <li>
             <strong className="text-foreground">Technical data:</strong> IP address, browser and

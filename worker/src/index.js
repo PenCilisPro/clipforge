@@ -2,6 +2,7 @@ import { Worker } from "bullmq";
 import IORedis from "ioredis";
 
 import { env, warnMissing } from "./lib/env.js";
+import { onJobCompleted, onJobFailed, processAlertJob } from "./lib/alerts.js";
 import { ensureTmpDir, sweepTmpDir } from "./lib/ffmpeg.js";
 import { processDownload } from "./pipelines/download.js";
 import { processTranscribe } from "./pipelines/transcribe.js";
@@ -82,7 +83,11 @@ const publishingWorker = new Worker("clipforge-publishing", processPublish, {
   concurrency: 1,
 });
 
-for (const worker of [pipelineWorker, publishingWorker]) {
+const alertsWorker = new Worker("clipforge-alerts", processAlertJob, { connection });
+pipelineWorker.on("completed", onJobCompleted);
+pipelineWorker.on("failed", onJobFailed);
+
+for (const worker of [pipelineWorker, publishingWorker, alertsWorker]) {
   worker.on("failed", (job, err) => {
     console.error(`[worker] ✗ ${job?.name} (${job?.id}): ${err.message}`);
   });
@@ -103,7 +108,7 @@ console.log(
 
 async function shutdown(signal) {
   console.log(`[worker] ${signal} received — closing workers…`);
-  await Promise.allSettled([pipelineWorker.close(), publishingWorker.close()]);
+  await Promise.allSettled([pipelineWorker.close(), publishingWorker.close(), alertsWorker.close()]);
   process.exit(0);
 }
 process.on("SIGTERM", () => shutdown("SIGTERM"));
