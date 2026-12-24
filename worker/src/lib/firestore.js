@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Filter } from "firebase-admin/firestore";
 import { db } from "./firebase.js";
+import { noteCount, noteReads } from "./readMeter.js";
 import { guardFirestore, noteFirestoreError, quotaBreakerOpen } from "./quota.js";
 
 /**
@@ -164,6 +165,7 @@ async function countChildren(relation, childOf, parentIds) {
     await Promise.all(
       ids.slice(i, i + 10).map(async (pid) => {
         const snap = await db().collection(relation).where(childOf, "==", pid).count().get();
+        noteCount(relation, snap.data().count);
         counts.set(pid, snap.data().count);
       })
     );
@@ -302,6 +304,7 @@ class FirestoreQuery {
     q = q.limit(upper);
 
     const snap = await q.get();
+    noteReads(this.table, snap.size);
     let rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     if (this.rangeFrom != null) rows = rows.slice(this.rangeFrom);
     return rows;
@@ -313,6 +316,7 @@ class FirestoreQuery {
     if (constraints.length === 1) q = q.where(constraints[0]);
     else if (constraints.length > 1) q = q.where(Filter.and(...constraints));
     const snap = await q.count().get();
+    noteCount(this.table, snap.data().count);
     return snap.data().count;
   }
 
@@ -337,6 +341,7 @@ class FirestoreQuery {
             .collection(relation)
             .where("__name__", "in", fkIds.slice(i, i + 30))
             .get();
+          noteReads(relation, snap.size);
           for (const d of snap.docs) byId.set(d.id, { id: d.id, ...d.data() });
         }
         for (const row of rows) {
@@ -500,6 +505,7 @@ async function deductCredits(userId, amount) {
   let result = null;
   await db().runTransaction(async (tx) => {
     const snap = await tx.get(ref);
+    noteReads("profiles", 1); // per attempt: a retried transaction reads again
     const current = Number(snap.data()?.credits_remaining ?? 0);
     if (!snap.exists || current < amount) return;
     const remaining = current - amount;

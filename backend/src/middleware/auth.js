@@ -3,6 +3,7 @@ import { db } from "../lib/firebase.js";
 import { env } from "../config/env.js";
 import { PAID_PLANS } from "../lib/tiers.js";
 import { noteFirestoreError, quotaBreakerOpen } from "../lib/quota.js";
+import { noteReads } from "../lib/readMeter.js";
 import { invalidateUser } from "../lib/responseCache.js";
 
 /**
@@ -180,6 +181,7 @@ export async function requireAuth(req, res, next) {
       (async () => {
         const ref = db().collection("profiles").doc(uid);
         const snap = await ref.get();
+        noteReads("profiles", 1);
 
         // The client may write first (signup marks onboarding as pending,
         // the welcome flow saves answers), leaving a doc without plan or
