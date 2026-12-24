@@ -174,7 +174,7 @@ export default function ProjectDetailPage() {
       const slug =
         (project.title ?? "transcript")
           .toLowerCase()
-          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/[^\p{L}\p{M}\p{N}]+/gu, "-")
           .replace(/^-+|-+$/g, "")
           .slice(0, 60) || "transcript";
       const url = URL.createObjectURL(blob);

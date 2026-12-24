@@ -2,7 +2,7 @@ import { env } from "./env.js";
 import { encodeSpeechMp3 } from "./ffmpeg.js";
 import { nextUtcDay } from "./sttLimits.js";
 import { blockUntil, nextSlot, refreshUsage, reserve } from "./sttUsage.js";
-import { segmentsToWords } from "./sttWords.js";
+import { LOOP_RATIO_UNSPACED, segmentsToWords } from "./sttWords.js";
 
 /**
  * Speech to text on free allowances only.
@@ -60,6 +60,9 @@ function languageCode(raw) {
   return /^[a-z]{2,3}$/.test(s) ? s : LANGUAGE_CODES[s] ?? null;
 }
 
+/** Languages written without spaces, see LOOP_RATIO_UNSPACED. */
+const UNSPACED_LANGUAGES = new Set(["th", "lo", "km", "my", "ja", "zh"]);
+
 const PROVIDERS = {
   cloudflare: {
     ready: () => Boolean(env.cloudflareAccountId && env.cloudflareAiToken),
@@ -76,6 +79,8 @@ const PROVIDERS = {
             // Carrying text over makes Whisper repeat itself after silence.
             condition_on_previous_text: false,
             ...(language ? { language } : {}),
+            // Otherwise correct speech is taken for a loop and guessed again.
+            ...(UNSPACED_LANGUAGES.has(language) ? { compression_ratio_threshold: LOOP_RATIO_UNSPACED } : {}),
           }),
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         }
@@ -103,7 +108,8 @@ const PROVIDERS = {
     async call(mp3, language) {
       const form = new FormData();
       form.append("file", new Blob([mp3], { type: "audio/mpeg" }), "slice.mp3");
-      form.append("model", "whisper-large-v3-turbo");
+      // Same free limits for both models.
+      form.append("model", UNSPACED_LANGUAGES.has(language) ? "whisper-large-v3" : "whisper-large-v3-turbo");
       form.append("response_format", "verbose_json");
       form.append("timestamp_granularities[]", "word");
       form.append("timestamp_granularities[]", "segment");
@@ -139,9 +145,14 @@ const PROVIDERS = {
   },
 };
 
-/** Configured providers, in the order they are used. */
-export function sttProviders() {
+/**
+ * Configured providers, in the order they are used. OpenAI's turbo model, the
+ * only one Cloudflare has, lost accuracy on Thai, so Thai goes to Groq's full
+ * model first where a key for it is set.
+ */
+export function sttProviders(language = null) {
   const names = Object.keys(PROVIDERS);
+  if (UNSPACED_LANGUAGES.has(language)) names.reverse();
   const wanted = env.sttProvider && env.sttProvider !== "auto" ? [env.sttProvider] : names;
   return wanted.filter((name) => PROVIDERS[name]?.ready());
 }
@@ -186,7 +197,7 @@ export async function transcribeSlice(pcm, seconds, { offset = 0, language = nul
   const waits = [];
   let lastError = null;
 
-  for (const name of sttProviders()) {
+  for (const name of sttProviders(language)) {
     for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
       if (attempt > 0) await sleep(RETRY_DELAYS_MS[attempt - 1]);
       const wait = await book(name, seconds);

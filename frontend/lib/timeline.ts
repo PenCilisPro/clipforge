@@ -3,6 +3,7 @@
  * Times on the timeline are SOURCE-video seconds; caption cues and B-roll
  * segments are stored clip-relative (0 = clip start) and converted at the edges.
  */
+import { joinWords, visibleLength } from "@/lib/caption-text";
 import type { SrtCue } from "@/lib/srt-client";
 import type { TranscriptWord } from "@/lib/types";
 import { uuid } from "@/lib/utils";
@@ -84,16 +85,17 @@ export function cuesFromTranscript(
       continue;
     const start = Math.max(0, wStart - clipStart);
     const end = Math.max(start + 0.1, Math.min(wEnd, clipEnd) - clipStart);
-    const text = String(word.word ?? "").trim();
+    const text = String(word.word ?? "").trimStart(); // a trailing space ends a Thai phrase
     if (!text) continue;
 
     const gap = current ? start - current.end : 0;
-    const chars = current ? current.text.length + 1 + text.length : text.length;
+    const line = joinWords([...(current?.words.map((w) => w.word) ?? []), text]);
+    const chars = visibleLength(line);
     if (current && (chars > 42 || gap > 1 || end - current.start > 3.5)) push();
-    if (!current) current = { start, end, text, words: [] };
+    if (!current) current = { start, end, text: text.trim(), words: [] };
     else {
       current.end = end;
-      current.text = `${current.text} ${text}`;
+      current.text = line;
     }
     // Keep per-word timing — the caption overlay needs it for the
     // karaoke word-pop (mirrors the render-side ASS scheme).

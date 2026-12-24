@@ -1,6 +1,7 @@
 import { env } from "./env.js";
 import { captionFont, RENDER_STYLES, resolveCaptionFontSize } from "./captions.js";
 import { aspectDimensions } from "./canvas.js";
+import { splitWords, wordGap } from "./captionText.js";
 
 const API_BASE = "https://api.creatomate.com/v2";
 const RENDER_ID_RE = /^[A-Za-z0-9-]+$/;
@@ -64,9 +65,10 @@ function accentedCueText(cue, activeIndex, def) {
   const words =
     Array.isArray(cue.words) && cue.words.length > 0
       ? cue.words.map((w) => String(w.text))
-      : String(cue.text).split(/\s+/);
+      : splitWords(cue.text);
   return words
-    .map((word, i) => {
+    .map((raw, i) => {
+      const word = raw.trim();
       if (def.accent === "dim") {
         // No background spans exist, so chip-style templates dim the inactive
         // words and leave the spoken word at full strength.
@@ -74,7 +76,7 @@ function accentedCueText(cue, activeIndex, def) {
       }
       return i === activeIndex ? `[color ${def.accentColor}]${word}[/color]` : word;
     })
-    .join(" ");
+    .reduce((line, word, i) => line + (i ? wordGap(words[i - 1], words[i]) : "") + word, "");
 }
 
 function captionElement(name, text, { start, length, style, textColor, family, stroke, shadow, track, position = "bottom", sizeOverride = 0 }) {

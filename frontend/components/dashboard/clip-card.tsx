@@ -95,7 +95,7 @@ export function ClipCard({ clip }: { clip: Clip }) {
         // filename client-side.
         const a = document.createElement("a");
         a.href = data.video_url;
-        a.download = `${(clip.title ?? "clip").replace(/[^a-z0-9]+/gi, "-").toLowerCase()}.mp4`;
+        a.download = `${(clip.title ?? "clip").replace(/[^\p{L}\p{M}\p{N}]+/gu, "-").toLowerCase()}.mp4`;
         a.target = "_blank";
         document.body.appendChild(a);
         a.click();

@@ -3,7 +3,7 @@
  * SRT captions and render-provider-friendly caption data.
  */
 
-import { joinWords } from "./sttWords.js";
+import { NO_SPACES_RE, joinWords, splitWords, visibleLength } from "./captionText.js";
 
 /** Silence between two words that starts a new caption (seconds). */
 const CAPTION_PAUSE = 0.6;
@@ -46,7 +46,7 @@ export function groupWordsIntoCues(words, { startOffset = 0, maxWords = 4, maxCh
   };
 
   for (const [i, word] of words.entries()) {
-    const text = String(word.word ?? "").trim();
+    const text = String(word.word ?? "").trimStart(); // a trailing space ends a Thai phrase
     if (!text) continue;
     const wStart = Number(word.start ?? 0);
     const wEnd = Number(word.end ?? wStart + 0.2);
@@ -55,11 +55,16 @@ export function groupWordsIntoCues(words, { startOffset = 0, maxWords = 4, maxCh
     current.words.push({ text, start: wStart, end: wEnd });
     current.end = wEnd;
 
-    const chars = joinWords(current.words.map((w) => w.text)).length;
+    const chars = visibleLength(joinWords(current.words.map((w) => w.text)));
+    // Dictionary words are shorter in scripts without spaces, and a caption
+    // that ends where the phrase ends reads better than a full one.
+    const unspaced = NO_SPACES_RE.test(text);
+    const limit = unspaced ? maxWords + 2 : maxWords;
+    const phraseEnd = unspaced && /\s$/u.test(text) && chars >= maxChars / 3;
     const pauseAfter = Number(words[i + 1]?.start ?? wEnd) - wEnd > CAPTION_PAUSE;
     const isSentenceEnd = /[.!?]$/.test(text);
 
-    if (current.words.length >= maxWords || chars >= maxChars || pauseAfter || isSentenceEnd) {
+    if (current.words.length >= limit || chars >= maxChars || pauseAfter || phraseEnd || isSentenceEnd) {
       flush();
     }
   }
@@ -114,7 +119,7 @@ export function attachWordTimings(cues, transcriptJson, clipStart, clipEnd) {
   let cursor = 0;
 
   for (const cue of cues) {
-    const textWords = String(cue.text ?? "").trim().split(/\s+/).filter(Boolean);
+    const textWords = splitWords(cue.text);
     const matches = [];
     for (const raw of textWords) {
       const key = norm(raw);

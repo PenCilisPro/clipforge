@@ -1,5 +1,6 @@
 import PDFDocument from "pdfkit";
 import { Document, Packer, Paragraph, TextRun, HeadingLevel } from "docx";
+import { fileURLToPath } from "node:url";
 
 /**
  * Transcript export — turns projects.transcript_json into downloadable
@@ -13,6 +14,11 @@ import { Document, Packer, Paragraph, TextRun, HeadingLevel } from "docx";
 const PARAGRAPH_GAP_SECONDS = 3;
 const PARAGRAPH_MAX_WORDS = 60;
 
+// Thai and its neighbours put no space between words. A word that ends a phrase
+// carries that space itself (worker/src/lib/captionText.js).
+const UNSPACED_END = /[\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]$/u;
+const UNSPACED_START = new RegExp(`^${UNSPACED_END.source.slice(0, -1)}`, "u");
+
 /** Group word-level timings into readable paragraphs. */
 export function groupParagraphs(transcriptJson) {
   const words = Array.isArray(transcriptJson?.words) ? transcriptJson.words : [];
@@ -20,14 +26,14 @@ export function groupParagraphs(transcriptJson) {
   let current = null;
 
   const push = () => {
-    if (current && current.text.trim()) paragraphs.push(current);
+    if (current && current.text.trim()) paragraphs.push({ ...current, text: current.text.trim() });
     current = null;
   };
 
   for (const w of words) {
     const start = Number(w.start);
     const end = Number(w.end);
-    const text = String(w.word ?? "").trim();
+    const text = String(w.word ?? "").trimStart();
     if (!Number.isFinite(start) || !text) continue;
     const gap = current ? start - current.end : 0;
     if (!current || gap >= PARAGRAPH_GAP_SECONDS || current.wordCount >= PARAGRAPH_MAX_WORDS) {
@@ -35,7 +41,8 @@ export function groupParagraphs(transcriptJson) {
       current = { start, end, text, wordCount: 0 };
     } else {
       current.end = end;
-      current.text += ` ${text}`;
+      const glued = /\s$/.test(current.text) || (UNSPACED_END.test(current.text) && UNSPACED_START.test(text));
+      current.text += glued ? text : ` ${text}`;
     }
     current.wordCount += 1;
   }
@@ -55,6 +62,31 @@ function formatTimestamp(seconds) {
 
 function projectTitle(project) {
   return project?.title?.trim() || "Transcript";
+}
+
+const THAI_RE = /\p{Script=Thai}/u;
+const THAI_FONT = fileURLToPath(new URL("../assets/Sarabun-Regular.ttf", import.meta.url));
+const thaiWords = new Intl.Segmenter("th", { granularity: "word" });
+
+/**
+ * The standard PDF fonts have no Thai letters, so Thai gets its own font. The
+ * PDF writer breaks lines at spaces only, so Thai also gets its lines here;
+ * `indent` is what already stands on the first one.
+ */
+function write(doc, text, { paragraphGap = 0, indent = 0, ...options } = {}) {
+  if (!THAI_RE.test(text)) return doc.font("Helvetica").text(pdfSafe(text), { paragraphGap, ...options });
+  doc.font(THAI_FONT);
+  const width = doc.page.width - doc.page.margins.left - doc.page.margins.right - 14; // never so full that it wraps again
+  const lines = [""];
+  for (const { segment } of thaiWords.segment(text)) {
+    const room = width - (lines.length === 1 ? indent : 0);
+    const last = lines.length - 1;
+    if (lines[last] && doc.widthOfString((lines[last] + segment).trimEnd()) > room) lines.push(segment.trimStart());
+    else lines[last] += segment;
+  }
+  doc.text(lines.map((l) => l.trimEnd()).join("\n"), options);
+  doc.y += paragraphGap;
+  return doc;
 }
 
 /** Standard PDF fonts are WinAnsi — map curly punctuation, drop the rest. */
@@ -112,21 +144,18 @@ export async function buildPdf(project) {
   const done = new Promise((resolve) => doc.on("end", resolve));
   doc.on("data", (chunk) => chunks.push(chunk));
 
-  doc.fontSize(20).text(pdfSafe(projectTitle(project)), { paragraphGap: 6 });
+  write(doc.fontSize(20), projectTitle(project), { paragraphGap: 6 });
   const meta = metaLine(project);
   if (meta) {
-    doc.fontSize(10).fillColor("#666666").text(pdfSafe(meta));
+    write(doc.fontSize(10).fillColor("#666666"), meta);
     doc.fillColor("#000000");
   }
   doc.moveDown(1);
 
   for (const p of groupParagraphs(project?.transcript_json)) {
-    doc
-      .fontSize(11)
-      .fillColor("#FF5D1C")
-      .text(`[${formatTimestamp(p.start)}] `, { continued: true, lineGap: 3 })
-      .fillColor("#000000")
-      .text(pdfSafe(p.text), { paragraphGap: 10, lineGap: 3 });
+    const stamp = `[${formatTimestamp(p.start)}] `;
+    write(doc.fontSize(11).fillColor("#FF5D1C"), stamp, { continued: true, lineGap: 3 });
+    write(doc.fillColor("#000000"), p.text, { paragraphGap: 10, lineGap: 3, indent: doc.widthOfString(stamp) });
   }
   doc.end();
   await done;

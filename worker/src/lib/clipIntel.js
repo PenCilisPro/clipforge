@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { joinWords } from "./sttWords.js";
+import { NO_SPACES_RE, THAI_RE, countWords, joinWords, splitWords, visibleLength } from "./captionText.js";
 import { chatComplete } from "./zai.js";
 import { detectNiche, nicheProfile, patternsForPrompt, verifyPatterns } from "./viralPatterns.js";
 
@@ -107,6 +107,7 @@ export const CONFIG = {
   SEG_SILENCE: 0.6,               // split unpunctuated transcripts at silences >= this
   SEG_MAX_WORDS_UNPUNCTUATED: 25,
   SEG_MAX_WORDS_PUNCTUATED: 60,   // safety cap for run-on sentences
+  SEG_MAX_WORDS_THAI: 44,         // dictionary words, about 11 s of speech
 
   // ---- dead-air cutting [mine] ----
   CUT_DEAD_AIR: true,
@@ -243,31 +244,36 @@ function styleNote(styles) {
 const JUDGE_SCORE_KEYS = ["hook", "emotion", "clarity", "payoff", "share"];
 
 // ---------- text detection ----------
+/** Thai has no word boundary for \\b to find, so its phrases ride along unanchored. */
+const withThai = (re, thai) => new RegExp(`${re.source}|${thai}`, re.flags);
+/** Particles that close a spoken Thai sentence. */
+const THAI_CLOSER_RE = /(ครับ|ค่ะ|คะ|นะ|จ้ะ|จ้า|จ๊ะ|เลย|แล้ว|ล่ะ|สิ|ไหม|มั้ย|หรือเปล่า|กัน|ด้วย)$/;
 const TERMINAL_RE = /[.!?]["'”’)\]]*$/;
 const ABBREV_RE = /^(mr|mrs|ms|dr|st|vs|etc|jr|sr|prof|e\.g|i\.e|u\.s)\.$/i;
-const LEAD_FILLER_ONE = new Set(["um", "umm", "uh", "uhh", "er", "erm", "so", "okay", "ok", "alright", "well", "now", "yeah", "anyway", "right"]);
+const LEAD_FILLER_ONE = new Set(["um", "umm", "uh", "uhh", "er", "erm", "so", "okay", "ok", "alright", "well", "now", "yeah", "anyway", "right", "เอ่อ", "เออ", "อืม", "อ่า", "อ้า", "ก็", "คือ", "แบบ", "โอเค", "เอาล่ะ", "ทีนี้"]);
 const LEAD_FILLER_TWO = new Set(["you know", "i mean", "all right"]);
-const DENSITY_ONE = new Set(["um", "umm", "uh", "uhh", "er", "erm"]);
+const DENSITY_ONE = new Set(["um", "umm", "uh", "uhh", "er", "erm", "เอ่อ", "เออ", "อืม", "อ่า", "อ้า"]);
 const DENSITY_TWO = new Set(["you know", "i mean", "kind of", "sort of"]);
-const CUT_FILLER_ONE = new Set(["um", "umm", "uh", "uhh", "er", "erm", "hmm"]);
-const GREETING_RE = /^(hi|hey|hello|yo|welcome|whats up|good (morning|afternoon|evening))\b/;
-const HOUSEKEEPING_RE = /\b(like and subscribe|hit (the )?subscribe|link in the description|before we go on|word from (our|today's) sponsor|this (video|episode) is sponsored|welcome back|thanks for watching|see you (next time|in the next))\b/i;
+const CUT_FILLER_ONE = new Set(["um", "umm", "uh", "uhh", "er", "erm", "hmm", "เอ่อ", "เออ", "อืม", "อ่า", "อ้า"]);
+const GREETING_RE = withThai(/^(hi|hey|hello|yo|welcome|whats up|good (morning|afternoon|evening))\b/, "^(สวัสดี|หวัดดี|ยินดีต้อนรับ|กลับมาพบกัน)");
+const HOUSEKEEPING_RE = withThai(/\b(like and subscribe|hit (the )?subscribe|link in the description|before we go on|word from (our|today's) sponsor|this (video|episode) is sponsored|welcome back|thanks for watching|see you (next time|in the next))\b/i, "กดติดตาม|กดไลก์|กดไลค์|กดกระดิ่ง|ฝากกด|ฝากช่อง|ผู้สนับสนุน|สปอนเซอร์|ลิงก์ใต้คลิป|ขอบคุณที่(รับชม|ติดตาม|ดู)|(เจอ|พบ)กัน(ใหม่)?(คลิป|ตอน|อีพี|EP) ?หน้า");
 const PRONOUN_I_RE = /^i(m|ve|ll|d)?$/i;
 const NON_PERSON_CAPS = new Set("monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september october november december".split(" "));
 const STOPWORDS = new Set(("the a an and or but if then than so to of in on at by for with from up out about into over after before " +
   "is are was were be been being am do does did have has had will would can could should may might must " +
   "i you he she it we they me him her us them my your his its our their this that these those there here " +
   "what why how when where who which not no just very really all any some more most other such only own same too " +
-  "said says say get got one").split(" "));
+  "said says say get got one " +
+  "ที่ และ แต่ หรือ เพราะ ก็ แล้ว ใน ของ จาก กับ เป็น อยู่ คือ มี ได้ ให้ ว่า จะ ไป มา นี้ นั้น นี่ นั่น ผม ฉัน เรา เขา คุณ มัน ครับ ค่ะ นะ ไม่ เลย ด้วย การ ความ คน").split(" "));
 
 // ---------- emotion / energy markers (text + timing proxies) ----------
 // Laughter, applause, gasps as literal tokens — real [laughter] events when
 // the captioner wrote them out, or the speaker spelled the laugh.
-const LAUGHTER_RE = /\b(haha+|hahaha|hehe+|lol|lmao|rofl|\[laughs?\]|\[laughter\]|\[giggles?\])\b/i;
+const LAUGHTER_RE = withThai(/\b(haha+|hahaha|hehe+|lol|lmao|rofl|\[laughs?\]|\[laughter\]|\[giggles?\])\b/i, "ฮ่า ?ๆ|ฮ่าฮ่า|ฮาๆ");
 const APPLAUSE_RE = /\b(\[applause\]|\[clapping\]|wooo+|whoo+)\b/i;
-const GASP_RE = /\b(\[gasp\]|\[gasps\]|oh my god|omg|no way|what the)\b/i;
+const GASP_RE = withThai(/\b(\[gasp\]|\[gasps\]|oh my god|omg|no way|what the)\b/i, "พระเจ้าช่วย|โอ้โห|โอ้โฮ|ไม่น่าเชื่อ");
 // Energy markers: exclamations, shouty caps, hype interjections.
-const HYPE_RE = /\b(whoa|woah|wow|insane|crazy|unbelievable|no way|let'?s go|lets go|oh my god|omg|holy|damn|dang|what!|no!)\b/i;
+const HYPE_RE = withThai(/\b(whoa|woah|wow|insane|crazy|unbelievable|no way|let'?s go|lets go|oh my god|omg|holy|damn|dang|what!|no!)\b/i, "โอ้โห|โอ้โฮ|สุดยอด|โคตร|เหลือเชื่อ|บ้าไปแล้ว");
 const TRAIL_OFF_RE = /(\.\.\.|…)\s*$/;
 // =====================================================================
 // Segmentation
@@ -287,7 +293,7 @@ function formatSpeaker(s) {
 export function segmentSentences(rawWords) {
   const words = (Array.isArray(rawWords) ? rawWords : [])
     .map((w) => ({
-      word: String(w?.word ?? w?.text ?? "").trim(),
+      word: String(w?.word ?? w?.text ?? "").trimStart(), // a trailing space ends a Thai phrase
       start: Number(w?.start),
       end: Number(w?.end),
       speaker: w?.speaker ?? w?.speaker_id ?? null,
@@ -296,8 +302,20 @@ export function segmentSentences(rawWords) {
     .sort((a, b) => a.start - b.start);
   if (words.length === 0) return { sentences: [], words, punctuated: false };
 
-  const punctuated = words.filter((w) => TERMINAL_RE.test(w.word)).length / words.length >= 0.02;
-  const maxWords = punctuated ? CONFIG.SEG_MAX_WORDS_PUNCTUATED : CONFIG.SEG_MAX_WORDS_UNPUNCTUATED;
+  // Thai ends sentences with a pause, a space or a particle. Its full stops
+  // only mark abbreviations, so they say nothing about where sentences end.
+  const thai = words.filter((w) => THAI_RE.test(w.word)).length / words.length >= 0.5;
+  const punctuated = !thai && words.filter((w) => TERMINAL_RE.test(w.word)).length / words.length >= 0.02;
+  const maxWords = thai ? CONFIG.SEG_MAX_WORDS_THAI
+    : punctuated ? CONFIG.SEG_MAX_WORDS_PUNCTUATED : CONFIG.SEG_MAX_WORDS_UNPUNCTUATED;
+  /** Is the phrase that ends with word i the end of a Thai sentence too? */
+  const thaiEnd = (i, length) => {
+    const word = words[i].word.trimEnd();
+    if (/[!?]$/.test(word)) return true;
+    if (length < 6 || word === words[i].word) return false;
+    const pause = (words[i + 1]?.start ?? Infinity) - words[i].end;
+    return THAI_CLOSER_RE.test(word) || pause >= 0.3 || length >= maxWords / 2;
+  };
 
   const groups = [];
   let cur = [];
@@ -311,7 +329,7 @@ export function segmentSentences(rawWords) {
     }
     cur.push(i);
     const terminal = punctuated && TERMINAL_RE.test(w.word) && !ABBREV_RE.test(w.word);
-    if (terminal || cur.length >= maxWords) { groups.push(cur); cur = []; }
+    if (terminal || (thai && thaiEnd(i, cur.length)) || cur.length >= maxWords) { groups.push(cur); cur = []; }
   }
   if (cur.length) groups.push(cur);
 
@@ -394,7 +412,7 @@ function computeEmotionTags(sentences, audioSignals = null) {
   const rates = new Map(); // speaker -> [wps]
   for (const s of sentences) {
     const dur = Math.max(0.2, s.end - s.start);
-    const wps = s.text.split(/\s+/).filter(Boolean).length / dur;
+    const wps = countWords(s.text) / dur;
     const key = s.speaker ?? "_global";
     if (!rates.has(key)) rates.set(key, []);
     rates.get(key).push(wps);
@@ -414,7 +432,7 @@ function computeEmotionTags(sentences, audioSignals = null) {
     if (s.gap >= CONFIG.PAUSE_TAG_MIN) parts.push(`[pause ${s.gap.toFixed(1)}s]`);
 
     const dur = Math.max(0.2, s.end - s.start);
-    const wps = s.text.split(/\s+/).filter(Boolean).length / dur;
+    const wps = countWords(s.text) / dur;
     const base = baseline.get(s.speaker ?? "_global") ?? 2.5;
     if (base > 0 && wps >= base * CONFIG.RATE_FAST) parts.push("[rate:FAST]");
     else if (base > 0 && wps <= base * CONFIG.RATE_SLOW) parts.push("[rate:SLOW]");
@@ -512,6 +530,19 @@ Return ONLY this JSON:
   "format": "the niche_formats id this moment fits, or null",
   "hashtags": ["3 lowercase topical tags, no #"]
 }]}`;
+
+/** Tells the model which language to write in; "" for English or unknown. */
+export function languageNote(code) {
+  if (!code || code === "en") return "";
+  let name = code;
+  try {
+    name = new Intl.DisplayNames(["en"], { type: "language" }).of(code);
+  } catch { /* an unknown code still says "not English" */ }
+  const letters = ["th", "lo", "km", "my", "ja", "zh"].includes(code)
+    ? ` ${name} has no spaces between words, so count letters where these rules count words: a title has at most 40 letters, an on-screen caption 10 to 35.`
+    : "";
+  return `\n\nLANGUAGE: the transcript is in ${name}. Write every title, hook caption, summary and hashtag in ${name}, the way people there write on TikTok, never in English.${letters} The transcript was made by speech recognition: copy lines you quote exactly as they stand, but where a word was clearly misheard, use the right word in titles and captions.`;
+}
 
 function buildFinderRequest({ sentences, tagMap, bounds, chunkMeta, patterns = [] }) {
   const req = { mode: "find", ...chunkMeta };
@@ -791,7 +822,7 @@ function maxInternalGap(words) {
 
 function contentWords(text) {
   const stem = (w) => (w.length > 3 && w.endsWith("s") ? w.slice(0, -1) : w);
-  return [...new Set(normalize(text).split(" ").filter((w) => w.length > 2 && !STOPWORDS.has(w)).map(stem))];
+  return [...new Set(splitWords(normalize(text)).map((w) => w.trim()).filter((w) => w.length > 2 && !STOPWORDS.has(w)).map(stem))];
 }
 
 /** Share of title content words that also appear in the payoff sentence(s). */
@@ -800,6 +831,17 @@ function payoffLeakRatio(title, payoffText) {
   if (h.length < 2) return 0;
   const p = new Set(contentWords(payoffText));
   return h.filter((w) => p.has(w)).length / h.length;
+}
+
+const THAI_NUMBER_WORDS = {
+  1: /หนึ่ง|เดียว|สิบ|ร้อย|พัน|หมื่น|แสน|ล้าน/, 2: /สอง|ยี่สิบ/, 3: /สาม/, 4: /สี่/, 5: /ห้า/, 6: /หก/, 7: /เจ็ด/, 8: /แปด/, 9: /เก้า/,
+};
+
+/** Cut a title to the length limit; Thai dictionary words are about half as long. */
+function trimTitle(title) {
+  const words = splitWords(title);
+  const max = NO_SPACES_RE.test(title) ? CONFIG.TITLE_MAX_WORDS * 2 : CONFIG.TITLE_MAX_WORDS;
+  return words.length > max ? joinWords(words.slice(0, max)) : title;
 }
 
 /** Every capitalized name and every number in the title must exist in the window. */
@@ -811,6 +853,9 @@ function titleFactProblems(title, ctx) {
     if (!core) return;
     if (/\d/.test(core)) {
       const num = core.replace(/[^\d.]/g, "").replace(/\.$/, "");
+      // "2 หมื่น" in a title is what the speaker said as "สองหมื่น".
+      const spoken = THAI_NUMBER_WORDS[num.replace(/^[0.]+/, "")[0]];
+      if (spoken && spoken.test(ctx.windowDigits)) return;
       if (num && !new RegExp(`(^|[^\\d])${num.replace(/\./g, "\\.")}(?!\\d)`).test(ctx.windowDigits)) problems.push(core);
       return;
     }
@@ -824,7 +869,7 @@ function titleFactProblems(title, ctx) {
 
 function sanitizeHashtags(tags) {
   return (Array.isArray(tags) ? tags : [])
-    .map((t) => String(t).replace(/^#/, "").toLowerCase().replace(/[^\p{L}\p{N}_]/gu, ""))
+    .map((t) => String(t).replace(/^#/, "").toLowerCase().replace(/[^\p{L}\p{M}\p{N}_]/gu, ""))
     .filter(Boolean)
     .slice(0, 5);
 }
@@ -839,24 +884,24 @@ function hashText(text) {
 // the hook gate is the one deliberate exception)
 // =====================================================================
 
-const STAKES_RE = /\b(lost|loses|losing|fired|quit|sued|arrested|jail|police|hospital|died|death|crash|hurt|bleeding|embarrassed|embarrassing|humiliating|humiliated|caught|exposed|rejected|dumped|broke|debt|fined|bet|dare|divorce|homeless)\b/i;
-const MONEY_RE = /\$\s?\d|\b\d+\s?(dollars|bucks|grand|thousand|million|billion|k)\b|\b(money|cash|salary|rent)\b/i;
-const SITUATION_RE = /\b(my (mom|mother|dad|father|son|daughter|brother|sister|wife|husband|kid|kids|child|girlfriend|boyfriend|partner|boss|job|friend|best friend|family)|grandma|grandpa|(girlfriend|boyfriend|crush|dated|dating|married|engaged|breakup|broke up|proposal)|(doctor|hospital|diagnosed|surgery|symptoms?|painkillers)|(24 hours|last chance|deadline|by morning|final warning))\b/i;
-const FEELING_RE = /\b(cries|crying|cried|tears|screaming|screamed|yelling|yelled|shocked|speechless|stunned|insane|crazy|wild|unbelievable|furious|terrified|scared|panicked|anxious|hate|hates|hatred|love|loved|loves)\b|can'?t believe/i;
-const USEFUL_RE = /\b(how to|the trick|the hack|stop (doing|using|buying)|most people|mistakes?|steps?|hack|tip|method|the reason|did you know|pro tip|the secret)\b/i;
-const OPEN_QUESTION_RE = /\b(what|why|how|who|when|where|which)\b|\?/i;
-const QUESTION_ENG_RE = /\b(did you|have you|do you|would you|could you|can you|will you|are you)\b/i;
-const SENTENCE_QUESTION_RE = /\?/;
-const LEADING_WH_RE = /^(what|why|how|who|when|where|which|whose|did|do|does|is|are|was|were|have|has|had|can|could|would|will|should|isnt|arent|dont|doesnt|didnt)\b/;
-const CURIOSITY_GAP_RE = /\b(but then|then he|then she|then they|turns out|turned out|until (he|she|they|i|one|that|the|it)|out of nowhere|suddenly|plot twist|here'?s the thing|the thing is|the crazy part|the wildest part|the worst part|the best part|guess what|you won'?t believe|nobody knew|nobody expected|no one knew|no one expected|i didn'?t know|little did|what happened (next|when|after)|wait for it|what (he|she|they|i) (said|did|found|saw)|no one told me|they don'?t tell you)\b/i;
-const REVERSAL_SETUP_RE = /\b(i thought|i assumed|i expected|i figured|i always believed|i was sure|everyone thought)\b/i;
-const DIRECT_CHALLENGE_RE = /\b(most people|everyone (thinks|does|says)|nobody (tells|talks about|knows)|stop (doing|using|buying)|the truth about|what they don'?t tell|you'?re (doing it|using it) wrong)\b/i;
-const FLAT_OPEN_RE = /\b(today i|in this video|in this episode|this video is about|this episode is about|i want to (talk|show|explain)|i'?m going to (show|explain|talk)|let me (explain|show|tell)|before (i|we) (start|begin|get into)|so basically|as you (know|can see))\b/i;
-const HEDGE_RE = /\b(i think|i guess|i feel like|i believe|i suppose|maybe|probably|kind of|sort of|not sure|might be)\b/i;
+const STAKES_RE = withThai(/\b(lost|loses|losing|fired|quit|sued|arrested|jail|police|hospital|died|death|crash|hurt|bleeding|embarrassed|embarrassing|humiliating|humiliated|caught|exposed|rejected|dumped|broke|debt|fined|bet|dare|divorce|homeless)\b/i, "เสียเงิน|สูญเสีย|ขาดทุน|เจ๊ง|ล้มละลาย|ถูกไล่ออก|โดนไล่ออก|ลาออก|โดนฟ้อง|โดนโกง|ถูกโกง|โดนจับ|ตำรวจ|ติดคุก|โรงพยาบาล|เสียชีวิต|อุบัติเหตุ|อับอาย|โดนเท|เป็นหนี้|หนี้|หย่า|เดิมพัน|พลาด");
+const MONEY_RE = withThai(/\$\s?\d|\b\d+\s?(dollars|bucks|grand|thousand|million|billion|k)\b|\b(money|cash|salary|rent)\b/i, "[\\d๐-๙] ?บาท|(ร้อย|พัน|หมื่น|แสน|ล้าน) ?บาท|หมื่น|แสน|ล้าน|เงินเดือน|ค่าเช่า|รายได้|กำไร");
+const SITUATION_RE = withThai(/\b(my (mom|mother|dad|father|son|daughter|brother|sister|wife|husband|kid|kids|child|girlfriend|boyfriend|partner|boss|job|friend|best friend|family)|grandma|grandpa|(girlfriend|boyfriend|crush|dated|dating|married|engaged|breakup|broke up|proposal)|(doctor|hospital|diagnosed|surgery|symptoms?|painkillers)|(24 hours|last chance|deadline|by morning|final warning))\b/i, "(แม่|พ่อ|ลูกชาย|ลูกสาว|พี่ชาย|พี่สาว|น้องชาย|น้องสาว|แฟน|สามี|ภรรยา|เมีย|เจ้านาย|หัวหน้า|เพื่อนสนิท|ครอบครัว|แฟนเก่า)(ผม|ฉัน|หนู|เรา)|แต่งงาน|เลิกกัน|อกหัก|หมอบอก|ผ่าตัด|โอกาสสุดท้าย|เส้นตาย");
+const FEELING_RE = withThai(/\b(cries|crying|cried|tears|screaming|screamed|yelling|yelled|shocked|speechless|stunned|insane|crazy|wild|unbelievable|furious|terrified|scared|panicked|anxious|hate|hates|hatred|love|loved|loves)\b|can'?t believe/i, "ร้องไห้|น้ำตา|กรี๊ด|ช็อก|ช็อค|ตกใจ|อึ้ง|โกรธ|กลัว|เครียด|เกลียด|รัก(?!ษา)|เสียใจ|ดีใจ|เหลือเชื่อ|ไม่น่าเชื่อ");
+const USEFUL_RE = withThai(/\b(how to|the trick|the hack|stop (doing|using|buying)|most people|mistakes?|steps?|hack|tip|method|the reason|did you know|pro tip|the secret)\b/i, "วิธี|เคล็ดลับ|เทคนิค|ทริค|ขั้นตอน|ข้อผิดพลาด|คนส่วนใหญ่|เหตุผล(ที่|คือ)|รู้(ไหม|มั้ย|หรือเปล่า)|ความลับ|ห้ามทำ|อย่าทำ");
+const OPEN_QUESTION_RE = withThai(/\b(what|why|how|who|when|where|which)\b|\?/i, "ทำไม|ยังไง|อย่างไร|อะไร|ใคร|เท่าไหร่|เท่าไร|เมื่อไหร่|เมื่อไร|ที่ไหน|ไหม|มั้ย|หรือเปล่า|หรือยัง");
+const QUESTION_ENG_RE = withThai(/\b(did you|have you|do you|would you|could you|can you|will you|are you)\b/i, "เคย.{0,24}(ไหม|มั้ย|หรือเปล่า)|(คุณ|ทุกคน|เพื่อนๆ).{0,24}(ไหม|มั้ย|หรือเปล่า|หรือยัง)");
+const SENTENCE_QUESTION_RE = withThai(/\?/, "ทำไม|(ไหม|มั้ย|หรือเปล่า|หรือยัง|ยังไง|เท่าไหร่|เมื่อไหร่|ที่ไหน)(ครับ|คะ|ค่ะ|นะ|ล่ะ)?(\\s|$)");
+const LEADING_WH_RE = withThai(/^(what|why|how|who|when|where|which|whose|did|do|does|is|are|was|were|have|has|had|can|could|would|will|should|isnt|arent|dont|doesnt|didnt)\b/, "^(ทำไม|ใคร|อะไร|เคย|รู้|คุณเคย)");
+const CURIOSITY_GAP_RE = withThai(/\b(but then|then he|then she|then they|turns out|turned out|until (he|she|they|i|one|that|the|it)|out of nowhere|suddenly|plot twist|here'?s the thing|the thing is|the crazy part|the wildest part|the worst part|the best part|guess what|you won'?t believe|nobody knew|nobody expected|no one knew|no one expected|i didn'?t know|little did|what happened (next|when|after)|wait for it|what (he|she|they|i) (said|did|found|saw)|no one told me|they don'?t tell you)\b/i, "ปรากฏว่า|กลายเป็นว่า|แต่แล้ว|จนกระทั่ง|จนวันหนึ่ง|อยู่ดีๆ|จู่ๆ|เดาสิ|ที่พีค|พีคสุด|พีคกว่านั้น|ไม่มีใครรู้|ไม่มีใครคิด|ไม่มีใครบอก|คุณจะไม่เชื่อ|ความจริงคือ|รู้ไหมว่า");
+const REVERSAL_SETUP_RE = withThai(/\b(i thought|i assumed|i expected|i figured|i always believed|i was sure|everyone thought)\b/i, "(ผม|ฉัน|หนู|เรา|ทุกคน)(ก็)?(เคย)?(คิด|นึก|เชื่อ)(มาตลอด)?ว่า");
+const DIRECT_CHALLENGE_RE = withThai(/\b(most people|everyone (thinks|does|says)|nobody (tells|talks about|knows)|stop (doing|using|buying)|the truth about|what they don'?t tell|you'?re (doing it|using it) wrong)\b/i, "คนส่วนใหญ่|ทุกคนคิดว่า|เลิก(ทำ|ใช้|ซื้อ)|หยุด(ทำ|ใช้|ซื้อ)|ความจริงเกี่ยวกับ|เข้าใจผิด|ทำผิดมาตลอด");
+const FLAT_OPEN_RE = withThai(/\b(today i|in this video|in this episode|this video is about|this episode is about|i want to (talk|show|explain)|i'?m going to (show|explain|talk)|let me (explain|show|tell)|before (i|we) (start|begin|get into)|so basically|as you (know|can see))\b/i, "วันนี้(ผม|ฉัน|เรา)?(จะ)?(มา|ขอ)(พูด|เล่า|แนะนำ|รีวิว|คุย)|ในคลิปนี้|คลิปนี้(จะ|เรา)|ก่อนอื่น|ก่อนที่จะเริ่ม");
+const HEDGE_RE = withThai(/\b(i think|i guess|i feel like|i believe|i suppose|maybe|probably|kind of|sort of|not sure|might be)\b/i, "น่าจะ|อาจจะ|ไม่แน่ใจ|มั้งครับ|มั้งคะ");
 const VAGUE_RE = /\b(something|someone|somebody|stuff|things|somehow|some way|some of)\b/i;
-const SUPERLATIVE_RE = /\b(biggest|smallest|worst|best|first|last|only|most|least|craziest|wildest|fastest|slowest|cheapest|richest|easiest|hardest|never|always|everyone|nobody|hundred|thousand|million|billion)\b/i;
-const ARGUE_RE = /\b(always|never|nobody|everyone|everybody|no one|unpopular opinion|the only|overrated|underrated|wrong about)\b/i;
-const SELF_INTRO_RE = /\b(im|i am|my names|my name is|call me)\b/;
+const SUPERLATIVE_RE = withThai(/\b(biggest|smallest|worst|best|first|last|only|most|least|craziest|wildest|fastest|slowest|cheapest|richest|easiest|hardest|never|always|everyone|nobody|hundred|thousand|million|billion)\b/i, "ที่สุด|ครั้งแรก|คนแรก|คนเดียว|ครั้งเดียว|สุดท้าย|ไม่เคย|ตลอด|ทุกคน|ไม่มีใคร|ร้อย|พัน|หมื่น|แสน|ล้าน");
+const ARGUE_RE = withThai(/\b(always|never|nobody|everyone|everybody|no one|unpopular opinion|the only|overrated|underrated|wrong about)\b/i, "ไม่เคย|ไม่มีใคร|ทุกคน|เข้าใจผิด|ไม่เห็นด้วย|คิดผิด");
+const SELF_INTRO_RE = withThai(/\b(im|i am|my names|my name is|call me)\b/, "(ผม|ฉัน|หนู|ดิฉัน) ?ชื่อ|ชื่อของ(ผม|ฉัน)");
 const CARE_KINDS = new Set(["stakes", "recognition", "strong_feeling", "useful"]);
 const ENDING_ACTIONS = new Set(["rewatch", "share", "save", "comment", "follow"]);
 
@@ -877,7 +922,7 @@ function namedPersonInWords(words) {
 
 /** Which "reason to care" signals fire in the given words. */
 function detectCareSignal(words) {
-  const text = words.map((w) => String(w?.word ?? w?.text ?? w ?? "")).join(" ");
+  const text = joinWords(words.map((w) => w?.word ?? w?.text ?? w));
   const kinds = [];
   if (MONEY_RE.test(text) || STAKES_RE.test(text) || SITUATION_RE.test(text)) kinds.push("stakes");
   if (FEELING_RE.test(text)) kinds.push("strong_feeling");
@@ -910,7 +955,7 @@ function detectOpenLoop({ sentencesText = "", wordsText = "", firstWord = "" }) 
 
 /** Concrete detail, computed: a number, a named person, or a superlative. */
 function detectConcreteDetail(words) {
-  const text = words.map((w) => String(w?.word ?? w?.text ?? w ?? "")).join(" ");
+  const text = joinWords(words.map((w) => w?.word ?? w?.text ?? w));
   const markers = [];
   if (/\d/.test(text)) markers.push("number");
   if (SUPERLATIVE_RE.test(text)) markers.push("superlative");
@@ -944,7 +989,7 @@ function hookHints(sentences) {
     const text = s.text ?? "";
     let sc = 0;
     if (SENTENCE_QUESTION_RE.test(text)) sc += 2;
-    if (LEADING_WH_RE.test(normalize(text.split(/\s+/)[0] ?? ""))) sc += 1.5;
+    if (LEADING_WH_RE.test(normalize(splitWords(text)[0]))) sc += 1.5;
     if (QUESTION_ENG_RE.test(text)) sc += 1.5;
     if (CURIOSITY_GAP_RE.test(text)) sc += 2;
     if (REVERSAL_SETUP_RE.test(text)) sc += 2;
@@ -954,9 +999,9 @@ function hookHints(sentences) {
     if (USEFUL_RE.test(text)) sc += 1;
     if (SUPERLATIVE_RE.test(text)) sc += 1;
     if (/\d/.test(text)) sc += 0.5;
-    if (namedPersonInWords(text.split(/\s+/).map((w) => ({ word: w })))) sc += 1;
+    if (namedPersonInWords(splitWords(text))) sc += 1;
     if (FLAT_OPEN_RE.test(text) || HOUSEKEEPING_RE.test(text) || GREETING_RE.test(normalize(text))) sc -= 2;
-    if (text.split(/\s+/).length > 30) sc -= 0.5;
+    if (countWords(text) > (THAI_RE.test(text) ? CONFIG.SEG_MAX_WORDS_THAI : 30)) sc -= 0.5;
     if (sc >= 2) scored.push({ id: s.id, idx: s.idx, sc });
   }
   return scored
@@ -1361,9 +1406,8 @@ function evaluateCandidate(raw, ctx) {
     const t = String(rawTitle ?? "").replace(/\s+/g, " ").trim();
     if (!t) continue;
     proposedTitles++;
-    const words = t.split(" ").filter(Boolean);
-    const trimmed = words.length > CONFIG.TITLE_MAX_WORDS ? words.slice(0, CONFIG.TITLE_MAX_WORDS).join(" ") : t;
-    if (words.length > CONFIG.TITLE_MAX_WORDS) flags.push("title_truncated");
+    const trimmed = trimTitle(t);
+    if (trimmed !== t) flags.push("title_truncated");
     const problems = titleFactProblems(trimmed, ctx);
     const leak = payoffLeakRatio(trimmed, payoffText);
     if (problems.length === 0 && leak <= 0.5) { title = trimmed; break; }
@@ -1377,7 +1421,7 @@ function evaluateCandidate(raw, ctx) {
     if (proposedTitles > 0 && badTitles === proposedTitles) {
       hardFails.push("title_fact_mismatch");
     }
-    title = String(raw.summary ?? "").replace(/\s+/g, " ").trim().split(" ").slice(0, CONFIG.TITLE_MAX_WORDS).join(" ");
+    title = trimTitle(String(raw.summary ?? "").replace(/\s+/g, " ").trim());
     flags.push("title_fallback");
   }
 
@@ -1387,7 +1431,7 @@ function evaluateCandidate(raw, ctx) {
   const payoffInWindow = payoffOut < CONFIG.HOOK_WINDOW;
 
   // Filler/greeting open, re-checked after trimming (overrides the model)
-  const greeting = GREETING_RE.test(normalize(clipWords.slice(0, 4).map((w) => w.word).join(" ")));
+  const greeting = GREETING_RE.test(normalize(joinWords(clipWords.slice(0, 4).map((w) => w.word))));
   const fillerOpen = leadingFillerCount(clipWords) > 0 || greeting;
 
   // Measured after the edit
@@ -1418,7 +1462,7 @@ function evaluateCandidate(raw, ctx) {
   // ---- hook-type gate inputs (computed, not claimed) ----
   const hookWords = plan.keptWords.filter((w) => w.end <= CONFIG.HOOK_WINDOW);
   const hookProbe = hookWords.length > 0 ? hookWords : clipWords.slice(0, 8);
-  const hookText = hookProbe.map((w) => w.word).join(" ");
+  const hookText = joinWords(hookProbe.map((w) => w.word));
   const hookWindowStart = Math.min(clipWords[0]?.start ?? 0, hookProbe[0]?.start ?? 0);
   const hookSentences = clipSentences.filter((s) => plan.toOutput(Math.max(s.start, hookWindowStart)) < CONFIG.HOOK_WINDOW + 0.5);
   const hookSentenceText = (hookSentences.length ? hookSentences : [clipSentences[0]]).map((s) => s.text).join(" ");
@@ -1430,7 +1474,7 @@ function evaluateCandidate(raw, ctx) {
     const es = clipSentences.filter((s) => plan.toOutput(Math.max(s.start, hookWindowStart)) < CONFIG.HOOK_EARLY_SEC + 0.25);
     return (es.length ? es : [clipSentences[0]]).map((s) => s.text).join(" ");
   })();
-  const earlyText = earlyWords.map((w) => w.word).join(" ");
+  const earlyText = joinWords(earlyWords.map((w) => w.word));
 
   const hookLoop = detectOpenLoop({ sentencesText: hookSentenceText, wordsText: hookText, firstWord: clipWords[0]?.word });
   const earlyLoop = detectOpenLoop({ sentencesText: earlySentenceText, wordsText: earlyText, firstWord: clipWords[0]?.word });
@@ -1510,7 +1554,7 @@ function evaluateCandidate(raw, ctx) {
     WEIGHTS.share * scores.share;
   const penaltySum = Object.values(penalties).reduce((a, b) => a + b, 0);
   const patternCheck = verifyPatterns(raw.matched_patterns, ctx.patterns ?? [], {
-    clipText: plan.keptWords.map((w) => w.word).join(" "),
+    clipText: joinWords(plan.keptWords.map((w) => w.word)),
     hookText,
   });
   const matchedPatterns = patternCheck.matched;
@@ -1543,8 +1587,8 @@ function evaluateCandidate(raw, ctx) {
   const spokenHook = spoken.slice(0, 300);
 
   // What the ending makes them do — text proxies keyed on the [A] clip types.
-  const backText = plan.keptWords.slice(Math.floor(plan.keptWords.length / 2)).map((w) => w.word).join(" ");
-  const clipWordsText = clipWords.map((w) => w.word).join(" ");
+  const backText = joinWords(plan.keptWords.slice(Math.floor(plan.keptWords.length / 2)).map((w) => w.word));
+  const clipWordsText = joinWords(clipWords.map((w) => w.word));
   const predictedActions = {
     rewatch: (clipType === "story" || clipType === "insight") && !windDown && payoffPct >= 0.7,
     share: FEELING_RE.test(backText) || STAKES_RE.test(backText) || clipType === "emotional" || clipType === "humor",
@@ -1574,6 +1618,7 @@ function evaluateCandidate(raw, ctx) {
   const hookCaptions = (Array.isArray(raw.hook_captions) ? raw.hook_captions : [])
     .map((c) => String(c ?? "").replace(/\s+/g, " ").trim())
     .filter((c) => {
+      if (NO_SPACES_RE.test(c)) return visibleLength(c) >= 6 && visibleLength(c) <= 45;
       const n = c.split(" ").filter(Boolean).length;
       return n >= CONFIG.HOOK_CAPTION_MIN_WORDS && n <= CONFIG.HOOK_CAPTION_MAX_WORDS;
     })
@@ -1677,7 +1722,7 @@ function evaluateCandidate(raw, ctx) {
           hook_probe_words: hookProbe.length,
           repeated_phrase_ratio: round2(repRatio),
           wind_down: { sentences: tailSentences, sec: round2(tailSec), penalized: windDown },
-          title_specific: /\d/.test(title) || Boolean(namedPersonInWords(title.split(/\s+/).map((w) => ({ word: w })))),
+          title_specific: /\d/.test(title) || Boolean(namedPersonInWords(splitWords(title))),
           predicted_actions: predictedActions,
           gut_check: gutCheck,
           first_frame_note: "transcript scoring cannot see the first frame (face, energy, motion) — confirm in the edit",
@@ -1773,8 +1818,8 @@ function codeHookEstimate(raw2, ctx) {
   const s0 = ctx.byNum.get(parseId(raw2.start_id));
   if (!s0) return 4;
   const text = s0.text;
-  const wordObjs = text.split(/\s+/).filter(Boolean).map((w) => ({ word: w }));
-  const loop = detectOpenLoop({ sentencesText: text, wordsText: text, firstWord: text.split(/\s+/)[0] });
+  const wordObjs = splitWords(text).map((w) => ({ word: w }));
+  const loop = detectOpenLoop({ sentencesText: text, wordsText: text, firstWord: splitWords(text)[0] });
   const care = detectCareSignal(wordObjs);
   let sc = 5;
   if (loop.found) sc += 1;
@@ -1849,7 +1894,7 @@ function momentHints(sentences, exclude, max = CONFIG.SCOUT_BOARD_MAX, styles = 
   for (const s of sentences) {
     if (exclude && s.idx >= exclude.from && s.idx <= exclude.to) continue;
     const text = s.text ?? "";
-    const words = text.split(/\s+/).filter(Boolean);
+    const words = splitWords(text);
     let sc = 0;
     const signals = [];
     const add = (w, name) => { sc += w; signals.push(name); };
@@ -2298,10 +2343,10 @@ export async function detectViralClips({
     .replaceAll("{{FINDER_MIN}}", String(CONFIG.FINDER_MIN_PER_CHUNK))
     .replaceAll("{{FINDER_MAX}}", String(CONFIG.FINDER_MAX_PER_CHUNK))
     .replaceAll("{{NICHE_NOTE}}", niche.note)
-    .replaceAll("{{STYLE_NOTE}}", styleNoteText);
+    .replaceAll("{{STYLE_NOTE}}", styleNoteText) + languageNote(transcriptJson?.language);
   const judgePrompt = JUDGE_SYSTEM_PROMPT
     .replaceAll("{{NICHE_NOTE}}", niche.note)
-    .replaceAll("{{STYLE_NOTE}}", styleNoteText);
+    .replaceAll("{{STYLE_NOTE}}", styleNoteText) + languageNote(transcriptJson?.language);
 
   const chunks = chunkSentences(sentences, duration);
   const diagnostics = {
@@ -2460,7 +2505,7 @@ export async function detectViralClips({
             const s0 = j.ctx.byNum.get(parseId(j.raw.start_id));
             return {
               id: j.id,
-              first_eight_words: (s0?.text ?? "").split(/\s+/).slice(0, 8).join(" "),
+              first_eight_words: joinWords(splitWords(s0?.text).slice(0, THAI_RE.test(s0?.text ?? "") ? 14 : 8)),
             };
           }),
         },
@@ -2649,7 +2694,7 @@ export async function scoreKnownClip({
   const niche = shared.niche;
   const judgePrompt = JUDGE_SYSTEM_PROMPT
     .replaceAll("{{NICHE_NOTE}}", niche.note)
-    .replaceAll("{{STYLE_NOTE}}", styleNote(shared.stylePrefs));
+    .replaceAll("{{STYLE_NOTE}}", styleNote(shared.stylePrefs)) + languageNote(transcriptJson?.language);
 
   const windowSentences = sentences.filter((s) => s.end >= s0.start - 60 && s.start <= s1.end + 30);
   const candidate = {

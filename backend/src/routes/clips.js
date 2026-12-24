@@ -126,6 +126,18 @@ const effectShape = {
       y: z.number().finite().min(5).max(95).nullable(),
     })
     .optional(),
+  // Keywords to color and the emoji to show with them. The renderer checks
+  // each emoji again before it turns it into a picture address.
+  caption_marks: z
+    .array(
+      z.object({
+        text: z.string().trim().min(1).max(60),
+        highlight: z.boolean(),
+        emoji: z.string().max(24).nullable(),
+      })
+    )
+    .max(30)
+    .optional(),
 };
 
 const regenerateSchema = z.object({
@@ -409,6 +421,7 @@ router.post("/api/clips/:id/edit", requireAuth, renderRateLimit, async (req, res
       "video_reframe",
       "hook_caption",
       "hook_style",
+      "caption_marks",
     ]) {
       if (body[key] !== undefined) updates[key] = body[key];
     }
@@ -473,7 +486,7 @@ const CLIP_COPY_COLUMNS =
   "caption_shadow, caption_shadow_color, caption_shadow_size, caption_position, caption_size, caption_word_spacing, caption_letter_spacing, caption_words, caption_width, caption_anim, caption_x, caption_y, output_aspect, " +
   "video_fit, video_background_blur, video_scale, video_x, video_y, " +
   "video_volume, video_rotate, video_flip, video_brightness, video_contrast, video_saturation, " +
-  "srt_override, broll_json, text_overlays, segments, video_reframe, hook_caption, hook_style, intel_json";
+  "srt_override, broll_json, text_overlays, segments, video_reframe, hook_caption, hook_style, caption_marks, intel_json";
 
 /** The hook a clip shows now: the user's own choice, else the AI's first. */
 function currentHook(clip) {
@@ -614,6 +627,7 @@ router.post("/api/clips/:id/split", requireAuth, renderRateLimit, async (req, re
         // ones carry into both parts so the look stays the same.
         text_overlays: overlaySplit.part2,
         video_reframe: clip.video_reframe ?? null,
+        caption_marks: clip.caption_marks ?? null,
         // The hook opens the clip, so only the first part keeps it.
         hook_caption: "",
         // Absolute source ranges: the worker clamps them to this part's window.
@@ -709,6 +723,7 @@ router.post("/api/clips/:id/duplicate", requireAuth, renderRateLimit, async (req
         // Same window, same timing — the copy keeps the overlays as they are.
         text_overlays: clip.text_overlays,
         video_reframe: clip.video_reframe ?? null,
+        caption_marks: clip.caption_marks ?? null,
         hook_caption: currentHook(clip),
         hook_style: clip.hook_style ?? null,
         segments: clip.segments ?? null,

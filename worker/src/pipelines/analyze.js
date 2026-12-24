@@ -3,6 +3,8 @@ import { setJobStatus, insertJobRow } from "../lib/jobs.js";
 import { detectViralClips } from "../lib/clipIntel.js";
 import { enqueuePipeline } from "../lib/queues.js";
 import { env } from "../lib/env.js";
+import { fontForText } from "../lib/captions.js";
+import { planCaptionMarks, spokenText } from "../lib/captionMarks.js";
 
 /**
  * Stage 3 — analyze.
@@ -15,8 +17,6 @@ import { env } from "../lib/env.js";
  */
 /** User-chosen clip-count tier → upper bound handed to viral selection. */
 const CLIP_COUNT_MAX = { "1-5": 5, "6-10": 10, "11-15": 15 };
-
-const THAI_FONTS = new Set(["kanit", "prompt", "mitr"]);
 
 export async function processAnalyze(job) {
   const { projectId, jobRowId } = job.data;
@@ -31,7 +31,8 @@ export async function processAnalyze(job) {
          style_prefs, niche,
          caption_style, caption_font, caption_color, caption_stroke,
          caption_stroke_color, caption_stroke_size, caption_shadow,
-         caption_shadow_color, caption_shadow_size, video_fit, video_background_blur`
+         caption_shadow_color, caption_shadow_size, caption_highlight, caption_emoji,
+         video_fit, video_background_blur`
       )
       .eq("id", projectId)
       .single();
@@ -56,9 +57,8 @@ export async function processAnalyze(job) {
       video_background_blur: project.video_background_blur ?? true,
     };
 
-    // Most caption fonts have no Thai letters and would render as boxes.
-    if (project.transcript_json.language === "th" && !THAI_FONTS.has(captionDefaults.caption_font)) {
-      captionDefaults.caption_font = "kanit";
+    if (project.transcript_json.language === "th") {
+      captionDefaults.caption_font = fontForText(captionDefaults.caption_font, project.transcript_json.transcript);
     }
 
     const durationSeconds = Number(project.duration_seconds ?? 0);
@@ -105,9 +105,18 @@ export async function processAnalyze(job) {
 
     // Persist clip rows. Fetch the owner once — the per-insert lookup was an
     // N+1 (one extra DB round trip per clip on the smallest CPU tier).
+    const marks = await planCaptionMarks(
+      suggestions.map((s) => ({ text: spokenText(project.transcript_json, s.start, s.end, s.intel_json?.edit?.segments) })),
+      {
+        // Projects made before these switches existed have neither field.
+        highlight: project.caption_highlight ?? true,
+        emoji: project.caption_emoji ?? true,
+        log: (msg) => job.log(msg),
+      }
+    );
     const clipRows = [];
     const projectUserId = await getProjectUser(projectId);
-    for (const suggestion of suggestions) {
+    for (const [i, suggestion] of suggestions.entries()) {
       // Multi-moment clips: surface the merge on the dashboard — the edit
       // list's scene count is how many distinct moments the clip is built
       // from (1 = contiguous, >1 = the scout merged moments together).
@@ -137,6 +146,7 @@ export async function processAnalyze(job) {
           render_provider: null,
           shotstack_render_id: null,
           render_submitted_at: null,
+          caption_marks: marks[i],
           ...captionDefaults,
         })
         .select("id")

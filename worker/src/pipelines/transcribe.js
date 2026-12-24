@@ -67,7 +67,7 @@ export async function processTranscribe(job, { signal } = {}) {
 
     const { data: project, error } = await supabaseAdmin
       .from("projects")
-      .select("id, user_id, original_video_path, duration_seconds, project_mode")
+      .select("id, user_id, original_video_path, duration_seconds, project_mode, language")
       .eq("id", projectId)
       .single();
     if (error || !project?.original_video_path) {
@@ -336,6 +336,7 @@ export async function processTranscribe(job, { signal } = {}) {
     const { words, envelope, language } = await transcribePcm(pcmFile, pcmBytes, {
       projectId,
       signal,
+      language: project.language && project.language !== "auto" ? project.language : env.sttLanguage,
       log: (msg) => job.log(msg),
     });
 
@@ -403,7 +404,7 @@ export async function clearProgress(projectId) {
  * Transcribe a raw PCM file slice by slice, a few at a time.
  * @returns {{ words, envelope, language }}
  */
-export async function transcribePcm(pcmFile, pcmBytes, { projectId, signal, log = () => {} }) {
+export async function transcribePcm(pcmFile, pcmBytes, { projectId, signal, language = null, log = () => {} }) {
   const file = await fs.open(pcmFile, "r");
   const read = async (offset, length) => {
     const buffer = Buffer.alloc(Math.min(length, pcmBytes - offset));
@@ -429,7 +430,6 @@ export async function transcribePcm(pcmFile, pcmBytes, { projectId, signal, log 
     const saved = new Set(await listByPrefix(progressPrefix(projectId)));
     const results = new Array(slices.length);
     const todo = [];
-    let language = env.sttLanguage;
 
     for (const [i, slice] of slices.entries()) {
       if (saved.has(keyOf(slice))) {

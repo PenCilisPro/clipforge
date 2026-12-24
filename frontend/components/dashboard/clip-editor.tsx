@@ -65,6 +65,17 @@ import { cuesToSrtText, parseSrt, type SrtCue } from "@/lib/srt-client";
 import { clamp, cuesFromTranscript, MIN_CLIP_SECONDS } from "@/lib/timeline";
 import { CAPTION_ANIMS, wordAnimStyle, type CaptionAnimId } from "@/lib/caption-anim";
 import {
+  cleanMarks,
+  joinWords,
+  keywordColor,
+  matchMarks,
+  splitWords,
+  THAI_RE,
+  wordGap,
+  type CaptionMark,
+} from "@/lib/caption-text";
+import { CaptionMarksEditor } from "@/components/dashboard/caption-marks-editor";
+import {
   autoHookY,
   HOOK_DEFAULTS,
   HOOK_LIMITS,
@@ -171,7 +182,7 @@ function regroupCuesForDisplay(cues: SrtCue[], n: number): SrtCue[] {
   if (!Number.isFinite(n) || n < 1) return cues;
   const words: { word: string; start: number; end: number }[] = [];
   for (const c of cues) {
-    const raw = c.text.trim().split(/\s+/).filter(Boolean);
+    const raw = splitWords(c.text);
     if (raw.length === 0) continue;
     const timed =
       Array.isArray(c.words) && c.words.length > 0
@@ -199,7 +210,7 @@ function regroupCuesForDisplay(cues: SrtCue[], n: number): SrtCue[] {
       id: `grp-${i}`,
       start: chunk[0].start,
       end: chunk[chunk.length - 1].end,
-      text: chunk.map((w) => w.word).join(" "),
+      text: joinWords(chunk.map((w) => w.word)),
       words: chunk,
     });
   }
@@ -267,7 +278,7 @@ function normalizeRanges(ranges: Range[], winStart: number, winEnd: number): Ran
 
 /** New text for a cue; keeps word timings only while the word count holds. */
 function withCueText(cue: SrtCue, text: string): SrtCue {
-  const next = text.trim().split(/\s+/).filter(Boolean);
+  const next = splitWords(text);
   if (cue.words && cue.words.length === next.length) {
     return { ...cue, text, words: cue.words.map((w, i) => ({ ...w, word: next[i] })) };
   }
@@ -373,6 +384,8 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
   const [hookIdeas, setHookIdeas] = useState<string[]>([]);
   // Time on screen, fades and height (y null = placed by the renderer).
   const [hookStyle, setHookStyle] = useState<HookStyle>(HOOK_DEFAULTS);
+  // Keywords in color and the emoji shown with them.
+  const [marks, setMarks] = useState<CaptionMark[]>([]);
   const [stroke, setStroke] = useState(false);
   const [strokeColor, setStrokeColor] = useState("#000000");
   const [strokeSize, setStrokeSize] = useState(4);
@@ -444,6 +457,7 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
       hookOn,
       hookText,
       hookStyle: { ...hookStyle },
+      marks,
       startTime,
       endTime,
       removedRanges: removedRanges.map((r) => ({ ...r })),
@@ -499,6 +513,7 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
     setHookOn(s.hookOn);
     setHookText(s.hookText);
     setHookStyle(s.hookStyle);
+    setMarks(s.marks);
     setStartTime(s.startTime);
     setEndTime(s.endTime);
     setRemovedRanges(s.removedRanges);
@@ -681,6 +696,7 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
         setHookText(savedHook);
         setHookOn(savedHook.trim() !== "");
         setHookStyle(normalizeHookStyle(found.hook_style));
+        setMarks(cleanMarks(found.caption_marks));
         setStroke(found.caption_stroke === true);
         setStrokeColor(found.caption_stroke_color ?? "#000000");
         setStrokeSize(Number(found.caption_stroke_size) || 4);
@@ -1541,17 +1557,17 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
       const k = clamp(firstAfter === -1 ? c.words.length - 1 : firstAfter, 1, c.words.length - 1);
       w1 = c.words.slice(0, k);
       w2 = c.words.slice(w1.length);
-      firstText = w1.map((w) => w.word).join(" ");
-      secondText = w2.map((w) => w.word).join(" ");
+      firstText = joinWords(w1.map((w) => w.word));
+      secondText = joinWords(w2.map((w) => w.word));
     } else {
-      const words = c.text.trim().split(/\s+/).filter(Boolean);
+      const words = splitWords(c.text);
       if (words.length < 2) {
         toast.error("A one-word caption can't be split");
         return;
       }
       const k = clamp(Math.round((words.length * (t - c.start)) / (c.end - c.start)), 1, words.length - 1);
-      firstText = words.slice(0, k).join(" ");
-      secondText = words.slice(k).join(" ");
+      firstText = joinWords(words.slice(0, k));
+      secondText = joinWords(words.slice(k));
     }
     pushHistory();
     setCues((prev) =>
@@ -1584,7 +1600,7 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
     const merged: SrtCue = {
       ...c,
       end: Math.max(c.end, next.end),
-      text: `${c.text.trim()} ${next.text.trim()}`.trim(),
+      text: joinWords([c.text.trim(), next.text.trim()]),
       words: c.words && next.words ? [...c.words, ...next.words] : undefined,
     };
     setCues((prev) => prev.filter((x) => x.id !== next.id).map((x) => (x.id === c.id ? merged : x)));
@@ -1751,6 +1767,7 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
           video_reframe: followSpeaker ? "auto" : "off",
           hook_caption: hookOn ? hookText.trim() : "",
           hook_style: hookStyle,
+          caption_marks: marks,
           caption_stroke: stroke,
           caption_stroke_color: strokeColor,
           caption_stroke_size: strokeSize,
@@ -1894,6 +1911,25 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
     () => (wordsPerCue > 0 ? regroupCuesForDisplay(cues, wordsPerCue) : cues),
     [cues, wordsPerCue]
   );
+  // Marked words per caption, and the one caption where each mark's emoji shows.
+  const markHits = useMemo(() => {
+    const lines = displayCues.map((c) => (c.words?.length ? c.words.map((w) => w.word) : splitWords(c.text)));
+    const hits = matchMarks(lines.flat(), marks);
+    const used = new Set<CaptionMark>();
+    const byCue = new Map<string, { keyword: boolean; emoji: string | null }[]>();
+    let at = 0;
+    displayCues.forEach((c, i) => {
+      byCue.set(
+        c.id,
+        hits.slice(at, (at += lines[i].length)).map((hit) => {
+          const emoji = hit?.mark.emoji && !used.has(hit.mark) ? hit.mark.emoji : null;
+          if (hit && emoji) used.add(hit.mark);
+          return { keyword: Boolean(hit?.mark.highlight), emoji };
+        })
+      );
+    });
+    return byCue;
+  }, [displayCues, marks]);
   const displayCue = useMemo(() => {
     if (wordsPerCue <= 0) return activeCue;
     return (
@@ -1910,7 +1946,10 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
     );
   }, [musicTracks, musicQuery]);
 
-  const fontDef = CAPTION_FONTS.find((f) => f.key === font) ?? CAPTION_FONTS[0];
+  // Only three caption fonts have Thai letters; the render switches the same way.
+  const shownFont =
+    cues.some((c) => THAI_RE.test(c.text)) && !["kanit", "prompt", "mitr"].includes(font) ? "kanit" : font;
+  const fontDef = CAPTION_FONTS.find((f) => f.key === shownFont) ?? CAPTION_FONTS[0];
   const editingCue = editingCueId ? cues.find((c) => c.id === editingCueId) ?? null : null;
 
   const selectedOverlay = overlays.find((o) => o.id === selectedOverlayId) ?? null;
@@ -2033,7 +2072,7 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
   }
 
   const sourceName = clip.title
-    ? `${clip.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "clip"}.mp4`
+    ? `${clip.title.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "") || "clip"}.mp4`
     : "clip.mp4";
 
   return (
@@ -2887,6 +2926,18 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
                   </p>
                 </div>
 
+                <CaptionMarksEditor
+                  marks={marks}
+                  captionStyle={clip?.caption_style ?? "classic"}
+                  isInCaptions={(text) =>
+                    matchMarks(splitWords(joinWords(cues.map((c) => c.text))), [{ text, highlight: true, emoji: null }]).some(Boolean)
+                  }
+                  onChange={(next) => {
+                    pushHistory();
+                    setMarks(next);
+                  }}
+                />
+
                 <div ref={overlayPanelRef} className="scroll-mt-4 border-t border-white/10 pt-4">
                   <div className="flex items-center justify-between pb-2">
                     <p className="text-xs font-medium text-zinc-400">
@@ -3521,35 +3572,53 @@ export function ClipEditor({ projectId, clipId }: { projectId: string; clipId: s
                         }}
                       />
                     ) : displayCue ? (() => {
-                      const cueWords =
-                        Array.isArray(displayCue.words) && displayCue.words.length > 0
-                          ? displayCue.words
-                          : null;
-                      if (!cueWords) {
-                        return wordSpacing > 0
-                          ? displayCue.text.split(" ").join(" ".repeat(1 + wordSpacing))
-                          : displayCue.text;
-                      }
-                      const activeIdx = cueWords.findIndex(
-                        (w) => clipTime >= w.start - 0.05 && clipTime <= w.end + 0.05
+                      const timed = displayCue.words?.length ? displayCue.words : null;
+                      const words = timed?.map((w) => w.word) ?? splitWords(displayCue.text);
+                      const cueMarks = markHits.get(displayCue.id) ?? [];
+                      const activeIdx = timed
+                        ? timed.findIndex((w) => clipTime >= w.start - 0.05 && clipTime <= w.end + 0.05)
+                        : -1;
+                      const emojiIdx = cueMarks.findIndex((m) => m.emoji);
+                      const emojiShows = emojiIdx >= 0 && (!timed || clipTime >= timed[emojiIdx].start - 0.05);
+                      return (
+                        <>
+                          {emojiShows && (
+                            <span
+                              aria-hidden
+                              className={cn(
+                                "pointer-events-none absolute left-1/2 -translate-x-1/2 leading-none",
+                                position === "top" && capY == null ? "top-full mt-[0.2em]" : "bottom-full mb-[0.2em]"
+                              )}
+                              style={{ fontSize: "1.6em", fontFamily: "sans-serif", WebkitTextStroke: 0, letterSpacing: 0 }}
+                            >
+                              {cueMarks[emojiIdx].emoji}
+                            </span>
+                          )}
+                          {words.map((word, i) => {
+                            const plain = textColor.toLowerCase() !== "#ffffff" ? textColor : timed ? "#d9d9d9" : undefined;
+                            const gap = i < words.length - 1 ? wordGap(word, words[i + 1]) + " ".repeat(wordSpacing) : "";
+                            return (
+                              <Fragment key={i}>
+                                <span
+                                  style={{
+                                    color: cueMarks[i]?.keyword
+                                      ? keywordColor(clip?.caption_style ?? "classic")
+                                      : i === activeIdx
+                                        ? "#ff5d1c"
+                                        : plain,
+                                    ...(timed ? wordAnimStyle(captionAnim, i === activeIdx, activeIdx !== -1) : {}),
+                                  }}
+                                >
+                                  {word.trimEnd()}
+                                  {gap}
+                                </span>
+                                {/* Lets a line break between Thai words. */}
+                                <wbr />
+                              </Fragment>
+                            );
+                          })}
+                        </>
                       );
-                      return cueWords.map((w, i) => (
-                        <span
-                          key={i}
-                          style={{
-                            color:
-                              i === activeIdx
-                                ? "#ff5d1c"
-                                : textColor.toLowerCase() === "#ffffff"
-                                  ? "#d9d9d9"
-                                  : textColor,
-                            ...wordAnimStyle(captionAnim, i === activeIdx, activeIdx !== -1),
-                          }}
-                        >
-                          {w.word}
-                          {i < cueWords.length - 1 ? " ".repeat(1 + wordSpacing) : ""}
-                        </span>
-                      ));
                     })() : null}
                     {!editingCue && (capHover || dragging || scaling || activeBox === "caption") && (
                       <>

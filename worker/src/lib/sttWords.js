@@ -3,26 +3,20 @@
  * [{ word, start, end }]. Pure, no I/O.
  */
 
-/** Scripts written without spaces: Whisper times fragments there, not words. */
-const NO_SPACES_RE = /[\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+import { NO_SPACES_RE, joinWords, splitWords } from "./captionText.js";
 
-/** Join words the way the language is written: no spaces between Thai words. */
-export function joinWords(words) {
-  let out = "";
-  let last = ""; // whole characters, not UTF-16 halves
-  for (const raw of words) {
-    const word = String(raw ?? "").trim();
-    if (!word) continue;
-    const chars = [...word];
-    const glued = NO_SPACES_RE.test(last) && NO_SPACES_RE.test(chars[0]);
-    out += out && !glued ? ` ${word}` : word;
-    last = chars.at(-1);
-  }
-  return out;
-}
+export { joinWords };
 
 const round = (n) => Math.round(n * 1000) / 1000;
 const bare = (s) => String(s).toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, "");
+
+/**
+ * Whisper calls text a loop when it packs down to less than 1/2.4 of its size.
+ * That number was set on English. Thai letters take three bytes that start
+ * alike, so ordinary Thai packs down that far too: four out of five correct
+ * half-minutes would be thrown away. Real loops still score far above 3.6.
+ */
+export const LOOP_RATIO_UNSPACED = 3.6;
 
 /**
  * Whisper invents text over silence and music. These are its own three
@@ -30,7 +24,7 @@ const bare = (s) => String(s).toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, "");
  */
 function looksInvented(seg) {
   const silent = Number(seg.no_speech_prob) > 0.6 && Number(seg.avg_logprob) < -1;
-  const looping = Number(seg.compression_ratio) > 2.4;
+  const looping = Number(seg.compression_ratio) > (NO_SPACES_RE.test(seg.text) ? LOOP_RATIO_UNSPACED : 2.4);
   return silent || looping;
 }
 
@@ -91,19 +85,12 @@ function segmentUnspaced(fragments, language, source) {
     text += f.word;
   }
   const out = [];
-  for (const part of new Intl.Segmenter(language || "th", { granularity: "word" }).segment(text)) {
-    const word = part.segment.trim();
-    if (!word) continue;
-    const lead = part.segment.indexOf(word);
-    const start = chars[part.index + lead][0];
-    const end = chars[part.index + lead + word.length - 1][1];
-    if (!part.isWordLike && out.length) {
-      // Punctuation belongs to the word before it.
-      out[out.length - 1].word += word;
-      out[out.length - 1].end = Math.max(out[out.length - 1].end, end);
-    } else {
-      out.push({ word, start, end });
-    }
+  let from = 0;
+  for (const word of splitWords(text, language || "th")) {
+    const bareWord = word.trim();
+    const i = text.indexOf(bareWord, from);
+    from = i + bareWord.length;
+    out.push({ word, start: chars[i][0], end: chars[from - 1][1] });
   }
   return out;
 }
@@ -122,13 +109,18 @@ export function segmentsToWords(segments, { language = null, offset = 0, maxEnd 
       .filter((w) => w.word.trim() && Number.isFinite(w.start) && Number.isFinite(w.end));
     if (words.length === 0) words = spread(text, Number(seg.start) || 0, Number(seg.end) || 0);
 
-    if (NO_SPACES_RE.test(text)) words = segmentUnspaced(words, language, text);
-    else words = restorePunctuation(words, text);
+    if (NO_SPACES_RE.test(text)) {
+      words = segmentUnspaced(words, language, text);
+      // Whisper ends its segments where a phrase ends.
+      const last = words.at(-1);
+      if (last && NO_SPACES_RE.test([...last.word].at(-1))) last.word += " ";
+    }
+    else words = restorePunctuation(words, text).map((w) => ({ ...w, word: w.word.trim() }));
 
     for (const w of words) {
       const start = Math.min(Math.max(0, w.start), maxEnd);
       const end = Math.min(Math.max(start, w.end), maxEnd);
-      out.push({ word: w.word.trim(), start: round(start + offset), end: round(end + offset) });
+      out.push({ word: w.word.trimStart(), start: round(start + offset), end: round(end + offset) });
     }
   }
   return out;

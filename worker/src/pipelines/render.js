@@ -339,6 +339,7 @@ export async function processRender(job) {
       // local/Modal ASS renderer re-chunks captionCues into blocks of exactly
       // N timed words, mirroring the preview's regroupCuesForDisplay. Cloud
       // providers ignore the field.
+      captionMarks: Array.isArray(clip.caption_marks) ? clip.caption_marks : [],
       captionWords: Math.max(0, Math.min(12, Math.round(Number(clip.caption_words) || 0))),
       // Editor text overlays ("+ Add text") — local/Modal only, see
       // sanitizeTextOverlays above.
