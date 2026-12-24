@@ -3,6 +3,11 @@
  * SRT captions and render-provider-friendly caption data.
  */
 
+import { joinWords } from "./sttWords.js";
+
+/** Silence between two words that starts a new caption (seconds). */
+const CAPTION_PAUSE = 0.6;
+
 function formatSrtTime(seconds) {
   // Whole milliseconds first: rounding them last can print ",1000", a line that
   // parseSrt then drops.
@@ -30,7 +35,7 @@ export function groupWordsIntoCues(words, { startOffset = 0, maxWords = 4, maxCh
       cues.push({
         start: Math.max(0, current.start - startOffset),
         end: Math.max(0, current.end - startOffset),
-        text: current.words.map((w) => w.text).join(" "),
+        text: joinWords(current.words.map((w) => w.text)),
         // Word timings relative to the clip start — used for word-sync
         // caption highlighting.
         words: current.words.map((w) => ({
@@ -43,7 +48,7 @@ export function groupWordsIntoCues(words, { startOffset = 0, maxWords = 4, maxCh
     current = { words: [], start: null, end: null };
   };
 
-  for (const word of words) {
+  for (const [i, word] of words.entries()) {
     const text = String(word.word ?? "").trim();
     if (!text) continue;
     const wStart = Number(word.start ?? 0);
@@ -53,8 +58,8 @@ export function groupWordsIntoCues(words, { startOffset = 0, maxWords = 4, maxCh
     current.words.push({ text, start: wStart, end: wEnd });
     current.end = wEnd;
 
-    const chars = current.words.map((w) => w.text).join(" ").length;
-    const pauseAfter = wEnd - Number(words[words.indexOf(word) + 1]?.start ?? wEnd) > 0.6;
+    const chars = joinWords(current.words.map((w) => w.text)).length;
+    const pauseAfter = Number(words[i + 1]?.start ?? wEnd) - wEnd > CAPTION_PAUSE;
     const isSentenceEnd = /[.!?]$/.test(text);
 
     if (current.words.length >= maxWords || chars >= maxChars || pauseAfter || isSentenceEnd) {

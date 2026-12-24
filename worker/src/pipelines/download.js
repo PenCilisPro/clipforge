@@ -106,9 +106,8 @@ export async function processDownload(job) {
     // The download/upload failed but the partially-written source file is
     // still on disk — remove it, or retries pile up source-sized files
     // until the ephemeral disk hits zero.
+    // The worker records the failure on the job and project.
     await cleanup(localFile);
-    await setJobStatus(jobRowId, "failed", error.message);
-    await setProjectStatus(projectId, "failed", error.message);
     throw error;
   }
 }

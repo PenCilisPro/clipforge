@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 
 const PROCESSORS: { name: string; purpose: string }[] = [
   { name: "Google Firebase (Authentication, Firestore)", purpose: "sign-in, account and project data" },
-  { name: "Google Cloud Speech-to-Text", purpose: "transcribing the audio of your videos" },
+  { name: "Cloudflare (Workers AI), Groq", purpose: "transcribing the audio of your videos" },
   { name: "Cloudflare (R2, Stream)", purpose: "storing source videos and clips, video playback" },
   { name: "Vercel", purpose: "hosting the website" },
   { name: "Northflank", purpose: "hosting our API and processing workers" },

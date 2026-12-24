@@ -4,9 +4,7 @@ export const env = {
   // Firebase (auth + Firestore). FIREBASE_SERVICE_ACCOUNT accepts the raw
   // service-account JSON, a base64 encoding of it, or a path to the file.
   // FIREBASE_PROJECT_ID falls back to that account's project_id so the worker
-  // still targets the right project when only credentials are set. Do NOT
-  // fall back to GOOGLE_CREDENTIALS_JSON — that account is for Google STT
-  // (clipforge-v1), a different project from Firebase (clipforge-ai-8326b).
+  // still targets the right project when only credentials are set.
   firebaseProjectId:
     process.env.FIREBASE_PROJECT_ID ??
     safeCredsProjectId(process.env.FIREBASE_SERVICE_ACCOUNT),
@@ -33,26 +31,29 @@ export const env = {
   // unnecessary here.
   concurrency: Math.min(Number(process.env.WORKER_CONCURRENCY ?? 1), 1),
   maxClips: Number(process.env.MAX_CLIPS_PER_VIDEO ?? 6),
-  sttLanguage: process.env.STT_LANGUAGE_CODE ?? "en-US",
+
+  // Speech to text: free allowances only (lib/stt.js). Cloudflare Workers AI
+  // first, Groq's free plan second. STT_PROVIDER pins one of them.
+  sttProvider: String(process.env.STT_PROVIDER ?? "auto").trim().toLowerCase(),
+  // Two-letter code ("th", "en") to force a language; empty = detect per video.
+  sttLanguage: /^[a-z]{2,3}$/.test(process.env.STT_LANGUAGE ?? "") ? process.env.STT_LANGUAGE : null,
+  sttParallel: Math.min(8, Math.max(1, Number(process.env.STT_PARALLEL) || 4)),
+  cloudflareAiToken: process.env.CLOUDFLARE_AI_API_TOKEN,
+  cloudflareApiBase: process.env.CLOUDFLARE_API_BASE_URL ?? "https://api.cloudflare.com/client/v4",
+  groqApiKey: process.env.GROQ_API_KEY,
+  groqApiBase: process.env.GROQ_API_BASE_URL ?? "https://api.groq.com/openai/v1",
 
   rapidapiKey: process.env.RAPIDAPI_KEY,
   rapidapiHost: process.env.RAPIDAPI_HOST,
   rapidapiDownloaderUrl: process.env.RAPIDAPI_DOWNLOADER_URL,
-
-  googleCredentialsPath: process.env.GOOGLE_APPLICATION_CREDENTIALS,
-  googleCredentialsJson: process.env.GOOGLE_CREDENTIALS_JSON,
-  // Cloud Storage bucket for audio too big to inline in the STT request
-  // (Google rejects inline requests over 10 MiB or 60s of audio).
-  gcsBucket: process.env.GCS_BUCKET,
 
   zaiApiKey: process.env.ZAI_API_KEY,
   zaiBaseUrl: process.env.ZAI_API_BASE_URL ?? "https://api.z.ai/api/paas/v4",
   zaiModel: process.env.ZAI_MODEL ?? "glm-4.5-flash",
   // Output budget per z.ai call. When max_tokens is unspecified, GLM's
   // default output cap truncates the multi-candidate JSON the clip
-  // intelligence finder/judge stages return — parsing then fails on EVERY
-  // video and analysis silently degrades to the placeholder sample clips
-  // (the evenly spaced 60/65/70/… virality scores).
+  // intelligence finder/judge stages return, and parsing then fails on EVERY
+  // video.
   zaiMaxTokens: Number(process.env.ZAI_MAX_TOKENS) || 8192,
 
   // B-roll stock footage providers (either one works; Pexels preferred)
@@ -124,14 +125,10 @@ export function warnMissing() {
         "URL projects cannot be downloaded (set MODAL_DOWNLOAD_URL for the free yt-dlp downloader, or RAPIDAPI_KEY for the paid fallback)",
     },
     {
-      names: ["GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_CREDENTIALS_JSON"],
-      consequence: "transcription will fail",
+      names: ["CLOUDFLARE_AI_API_TOKEN", "GROQ_API_KEY"],
+      consequence: "videos cannot be transcribed; every project will fail and return its credits",
     },
-    {
-      names: ["GCS_BUCKET"],
-      consequence: "videos longer than ~5 minutes cannot be transcribed (Google STT 10 MiB inline limit)",
-    },
-    { names: ["ZAI_API_KEY"], consequence: "AI analysis falls back to sample clips" },
+    { names: ["ZAI_API_KEY"], consequence: "clips cannot be picked; every project will fail and return its credits" },
     {
       names: ["PEXELS_API_KEY", "PIXABAY_API_KEY"],
       consequence: "AI B-roll insertion is disabled (clips render talking-head only)",
