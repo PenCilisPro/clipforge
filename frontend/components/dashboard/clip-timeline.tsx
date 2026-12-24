@@ -477,7 +477,8 @@ export function ClipTimeline({
                   style={{ left: `${left}%`, width: `${w}%` }}
                   title={`Deleted · ${formatTimecode(r.start)} – ${formatTimecode(r.end)}`}
                 >
-                  {onRestoreRange && (
+                  {/* Narrow cuts (a deleted word) come back from the Words panel */}
+                  {onRestoreRange && (r.end - r.start) * pxPerSec >= 28 && (
                     <button
                       type="button"
                       onPointerDown={(e) => e.stopPropagation()}
@@ -490,7 +491,7 @@ export function ClipTimeline({
                       className="flex h-6 items-center gap-1 rounded-md bg-white/10 px-1.5 text-[11px] text-white transition-colors hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     >
                       <RotateCcw className="h-3 w-3" />
-                      <span className="hidden sm:inline">Restore</span>
+                      {(r.end - r.start) * pxPerSec >= 80 && <span className="hidden sm:inline">Restore</span>}
                     </button>
                   )}
                 </div>
