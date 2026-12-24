@@ -1,9 +1,11 @@
 import { Router } from "express";
 import { z } from "zod";
 import { supabaseAdmin } from "../lib/supabase.js";
-import { r2Key, presignGet, exists as r2Exists } from "../lib/r2.js";
+import { r2Key, presignGet } from "../lib/r2.js";
 import { enqueuePipeline } from "../lib/queues.js";
 import { requireAuth } from "../middleware/auth.js";
+import { perUser } from "../middleware/security.js";
+import { isOwnPath, uploadProblem } from "../lib/guards.js";
 import { ensureMonthlyCredits } from "../lib/credits.js";
 import {
   aiConfigured,
@@ -267,7 +269,7 @@ router.get("/api/clips/:id/playback", requireAuth, async (req, res, next) => {
 
     // Defense in depth: clip rows were client-writable before hardening —
     // never sign a storage path outside the caller's own folder.
-    const ownsPath = (p) => typeof p === "string" && p.startsWith(`${req.user.id}/`);
+    const ownsPath = (p) => isOwnPath(p, req.user.id);
     if (!ownsPath(videoPath) || (clip.srt_path && !ownsPath(clip.srt_path))) {
       return res.status(403).json({ error: "Invalid clip path" });
     }
@@ -312,18 +314,15 @@ router.get("/api/clips/:id/source-playback", requireAuth, async (req, res, next)
 
         // The Firestore shim returns FK embeds as an array ([project]); supabase
     // returns an object. Accept both so this works under either backend.
-        console.log("[source-playback] raw projects embed:", JSON.stringify(clip.projects));
     const project = Array.isArray(clip.projects) ? clip.projects[0] ?? null : clip.projects ?? null;
-    console.log("[source-playback] resolved project:", JSON.stringify(project));
     const videoPath = project?.original_video_path;
     const duration = project?.duration_seconds ?? null;
     if (!videoPath) {
-      console.log("[source-playback] REFUSING 409 — videoPath was:", JSON.stringify(videoPath));
       return res.status(409).json({ error: "No source video for this project." });
     }
     // The project owner could have tampered the stored path — only sign
     // sources under their own folder.
-    if (!String(videoPath).startsWith(`${req.user.id}/`)) {
+    if (!isOwnPath(videoPath, req.user.id)) {
       return res.status(403).json({ error: "Invalid source path" });
     }
     if (videoPath.endsWith("/manifest.json")) {
@@ -855,11 +854,16 @@ const AI_CREDIT_COST = 10;
 async function loadClipWithProject(clipId, userId) {
   const { data: clip, error } = await supabaseAdmin
     .from("clips")
-    .select("id, project_id, start_time, end_time, projects(id, transcript_json)")
+    .select("id, project_id, start_time, end_time, projects(id, user_id, transcript_json)")
     .eq("id", clipId)
     .eq("user_id", userId)
     .single();
-  return { clip, error };
+  if (error || !clip) return { clip: null, error };
+  // The Firestore shim returns the embed as an array, Supabase as an object.
+  const project = Array.isArray(clip.projects) ? clip.projects[0] : clip.projects;
+  // A clip row pointing at someone else's project must not open its transcript.
+  if (!project || project.user_id !== userId) return { clip: null, error: null };
+  return { clip: { ...clip, projects: project }, error: null };
 }
 
 /** Gate + atomic spend. Returns the new balance or null when unaffordable. */
@@ -895,7 +899,7 @@ async function spendCredits(userId, res) {
  * resolve them to stock clips). The plan is stored on the clip and used
  * verbatim at render time. Costs AI_CREDIT_COST credits on success.
  */
-router.post("/api/clips/:id/broll/ai", requireAuth, async (req, res, next) => {
+router.post("/api/clips/:id/broll/ai", requireAuth, perUser(10), async (req, res, next) => {
   try {
     if (!aiConfigured() || !brollConfigured()) {
       return res.status(501).json({ error: "AI b-roll is not configured yet." });
@@ -965,7 +969,7 @@ router.post("/api/clips/:id/broll", requireAuth, async (req, res, next) => {
  * mood from the transcript, Jamendo supplies the catalog). Updates the
  * project's music — applies on the next re-render. Costs credits.
  */
-router.post("/api/clips/:id/music/ai", requireAuth, async (req, res, next) => {
+router.post("/api/clips/:id/music/ai", requireAuth, perUser(10), async (req, res, next) => {
   try {
     if (!aiConfigured()) {
       return res.status(501).json({ error: "AI music picking is not configured yet." });
@@ -1031,7 +1035,7 @@ router.post("/api/clips/:id/music/ai", requireAuth, async (req, res, next) => {
 });
 
 /** Keyword/category stock-footage search for the editor's b-roll picker (free). */
-router.get("/api/clips/:id/broll/search", requireAuth, async (req, res, next) => {
+router.get("/api/clips/:id/broll/search", requireAuth, perUser(40), async (req, res, next) => {
   try {
     if (!brollConfigured()) {
       return res.status(501).json({ error: "Stock footage is not configured yet." });
@@ -1065,13 +1069,11 @@ router.post("/api/clips/:id/broll/segments", requireAuth, async (req, res, next)
     for (const seg of body.segments) {
       const path = parseStorageSrc(seg.src);
       if (!path) continue;
-      if (!path.startsWith(`${req.user.id}/broll/`)) {
+      if (!isOwnPath(path, req.user.id, "broll/")) {
         return res.status(400).json({ error: "Invalid uploaded B-roll file" });
       }
-      const fileExists = await r2Exists(r2Key("user-uploads", path));
-      if (!fileExists) {
-        return res.status(400).json({ error: "Uploaded B-roll file not found" });
-      }
+      const problem = await uploadProblem(r2Key("user-uploads", path), "broll");
+      if (problem) return res.status(400).json({ error: problem });
     }
 
     const { data: clip, error: clipError } = await supabaseAdmin

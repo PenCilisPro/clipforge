@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { motion, useScroll } from "framer-motion";
 
 import { Logo } from "@/components/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -9,9 +10,10 @@ import { Button } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 
+// In page order, so the highlight moves left to right as the page scrolls.
 const NAV_LINKS = [
-  { label: "Features", href: "#features" },
   { label: "How it works", href: "#how-it-works" },
+  { label: "Features", href: "#features" },
   { label: "Try it", href: "#demo" },
   { label: "Pricing", href: "#pricing" },
   { label: "FAQ", href: "#faq" },
@@ -20,12 +22,32 @@ const NAV_LINKS = [
 export function Navbar() {
   const [scrolled, setScrolled] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
+  const [current, setCurrent] = useState<string | null>(null);
+  const { scrollYProgress } = useScroll();
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 12);
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  // Mark the section that crosses the upper middle of the screen.
+  useEffect(() => {
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const { isIntersecting, target } of entries) {
+          const href = `#${target.id}`;
+          setCurrent((now) => (isIntersecting ? href : now === href ? null : now));
+        }
+      },
+      { rootMargin: "-40% 0px -60% 0px" }
+    );
+    for (const { href } of NAV_LINKS) {
+      const section = document.getElementById(href.slice(1));
+      if (section) io.observe(section);
+    }
+    return () => io.disconnect();
   }, []);
 
   // Show "Open Dashboard" instead of Login/Get Started for signed-in users.
@@ -53,7 +75,11 @@ export function Navbar() {
             <a
               key={link.href}
               href={link.href}
-              className="rounded-md px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              aria-current={current === link.href ? "location" : undefined}
+              className={cn(
+                "rounded-md px-3 py-2 text-sm transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                current === link.href ? "text-foreground" : "text-muted-foreground"
+              )}
             >
               {link.label}
             </a>
@@ -81,6 +107,13 @@ export function Navbar() {
           )}
         </div>
       </div>
+
+      {/* How far down the page you are, for phones, which have no menu */}
+      <motion.div
+        aria-hidden
+        style={{ scaleX: scrollYProgress }}
+        className="absolute inset-x-0 -bottom-px h-0.5 origin-left bg-primary md:hidden"
+      />
     </header>
   );
 }

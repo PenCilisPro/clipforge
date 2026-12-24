@@ -1,6 +1,8 @@
 import { Router } from "express";
 import { z } from "zod";
 import { requireAuth } from "../middleware/auth.js";
+import { perUser } from "../middleware/security.js";
+import { isPublicWebUrl } from "../lib/guards.js";
 import { supabaseAdmin } from "../lib/supabase.js";
 import { ensureMonthlyCredits } from "../lib/credits.js";
 import { env } from "../config/env.js";
@@ -26,7 +28,7 @@ const messageSchema = z.object({
           }),
           z.object({
             type: z.literal("image_url"),
-            image_url: z.object({ url: z.string().url().max(4000) }),
+            image_url: z.object({ url: z.string().max(4000).refine(isPublicWebUrl, "Invalid image link") }),
           }),
         ])
       )
@@ -50,7 +52,7 @@ function hasImages(messages) {
  *  as server-sent events; a full JSON response is kept for pre-stream
  *  failures (validation, credits, upstream 4xx/5xx) so the client can show
  *  the same error toasts as before. */
-router.post("/api/chat", requireAuth, async (req, res, next) => {
+router.post("/api/chat", requireAuth, perUser(20), async (req, res, next) => {
   let sseStarted = false;
   try {
     if (!env.chatApiKey) {

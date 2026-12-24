@@ -1,7 +1,8 @@
-import { Router } from "express";
+import express, { Router } from "express";
 import { supabaseAdmin } from "../lib/supabase.js";
 import { requireAuth } from "../middleware/auth.js";
-import { encrypt, signState, verifyState } from "../lib/crypto.js";
+import { decrypt, encrypt, signState, verifyState } from "../lib/crypto.js";
+import { connectPageCsp, connectPageHtml, maskEmail } from "../lib/connectPage.js";
 import { isProOrAdmin } from "../lib/tiers.js";
 import { env } from "../config/env.js";
 
@@ -142,7 +143,12 @@ router.get("/api/social/:platform/connect", requireAuth, async (req, res) => {
   // The iOS app passes ?return=app so the callback lands back in the app
   // (clipforge://connections) instead of the website.
   const returnToApp = req.query.return === "app";
-  const state = signState({ userId: req.user.id, platform, ...(returnToApp ? { app: true } : {}) });
+  const state = signState({
+    userId: req.user.id,
+    account: maskEmail(req.user.email),
+    platform,
+    ...(returnToApp ? { app: true } : {}),
+  });
 
   // First channel per platform is free; extra channels are a paid/admin feature.
   const { count } = await supabaseAdmin
@@ -176,17 +182,25 @@ router.get("/api/social/:platform/connect", requireAuth, async (req, res) => {
   res.json({ authorizeUrl: `${config.authorizeUrl}?${params.toString()}` });
 });
 
-// OAuth callback — exchange code, encrypt + store tokens, bounce to frontend
+/** Where to send the browser once a connection worked, failed or was refused. */
+function doneUrl(app, status, platform) {
+  const base = app ? "clipforge://connections" : `${env.frontendUrl}/dashboard/connections`;
+  const name = Object.hasOwn(OAUTH_CONFIG, platform) ? platform : "unknown";
+  return `${base}?status=${status}&platform=${name}`;
+}
+
+// OAuth callback — exchange the code, then ask before saving (connectPage.js).
+// The tokens wait inside the page as an encrypted ticket that expires.
 router.get("/api/social/:platform/callback", async (req, res) => {
   const { platform } = req.params;
-  let frontendBase = `${env.frontendUrl}/dashboard/connections`;
-  const config = OAUTH_CONFIG[platform];
+  let app = false;
+  const config = Object.hasOwn(OAUTH_CONFIG, platform) ? OAUTH_CONFIG[platform] : null;
 
   try {
     if (!config) throw new Error("Unknown platform");
     const { code, state } = req.query;
     const stateData = verifyState(String(state));
-    if (stateData.app) frontendBase = "clipforge://connections";
+    app = Boolean(stateData.app);
     if (stateData.platform !== platform) throw new Error("Platform mismatch");
 
     const tokenRes = await fetch(config.tokenUrl, {
@@ -211,34 +225,71 @@ router.get("/api/social/:platform/callback", async (req, res) => {
 
     const identity = await fetchAccountIdentity(platform, tokens.access_token);
 
-    const { error } = await supabaseAdmin
-      .from("social_connections")
-      .upsert(
-        {
-          user_id: stateData.userId,
-          platform,
-          access_token_encrypted: encrypt(tokens.access_token),
-          refresh_token_encrypted: tokens.refresh_token
-            ? encrypt(tokens.refresh_token)
-            : null,
-          token_expires_at: expiresAt,
-          platform_account_id: identity.accountId,
-          platform_username: identity.username,
-          connected_at: new Date().toISOString(),
-        },
-        { onConflict: "user_id,platform,platform_account_id" }
-      );
-    if (error) throw error;
-
-    return res.redirect(
-      `${frontendBase}?status=connected&platform=${platform}`
+    const ticket = encrypt(
+      JSON.stringify({
+        purpose: "social-connect",
+        exp: Date.now() + 10 * 60 * 1000,
+        app,
+        userId: stateData.userId,
+        platform,
+        accessToken: tokens.access_token,
+        refreshToken: tokens.refresh_token ?? null,
+        expiresAt,
+        accountId: identity.accountId,
+        username: identity.username,
+      })
+    );
+    res.set("Content-Security-Policy", connectPageCsp(env.frontendUrl));
+    return res.type("html").send(
+      connectPageHtml({
+        platform,
+        channel: identity.username,
+        account: stateData.account ?? "you started from",
+        ticket,
+      })
     );
   } catch (err) {
-    console.error(`[oauth:${platform}]`, err.message);
-    return res.redirect(
-      `${frontendBase}?status=error&platform=${platform ?? "unknown"}`
-    );
+    console.error("[oauth] callback failed:", platform, err.message);
+    return res.redirect(doneUrl(app, "error", platform));
   }
 });
+
+// The Connect or Cancel button on that page.
+router.post(
+  "/api/social/:platform/confirm",
+  express.urlencoded({ extended: false, limit: "32kb" }),
+  async (req, res) => {
+    const { platform } = req.params;
+    let app = false;
+    try {
+      const t = JSON.parse(decrypt(String(req.body?.ticket ?? "")));
+      if (t.purpose !== "social-connect" || t.platform !== platform) throw new Error("Wrong ticket");
+      app = Boolean(t.app);
+      if (Date.now() > t.exp) throw new Error("Ticket expired");
+      if (req.body.choice !== "connect") return res.redirect(303, doneUrl(app, "error", platform));
+
+      const { error } = await supabaseAdmin
+        .from("social_connections")
+        .upsert(
+          {
+            user_id: t.userId,
+            platform,
+            access_token_encrypted: encrypt(t.accessToken),
+            refresh_token_encrypted: t.refreshToken ? encrypt(t.refreshToken) : null,
+            token_expires_at: t.expiresAt,
+            platform_account_id: t.accountId,
+            platform_username: t.username,
+            connected_at: new Date().toISOString(),
+          },
+          { onConflict: "user_id,platform,platform_account_id" }
+        );
+      if (error) throw error;
+      return res.redirect(303, doneUrl(app, "connected", platform));
+    } catch (err) {
+      console.error("[oauth] confirm failed:", platform, err.message);
+      return res.redirect(303, doneUrl(app, "error", platform));
+    }
+  }
+);
 
 export default router;

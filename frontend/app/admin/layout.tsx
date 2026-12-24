@@ -5,14 +5,14 @@ import { useRouter } from "next/navigation";
 import { auth } from "@/lib/firebase";
 import { apiFetch } from "@/lib/api";
 import { onAuthStateChanged } from "firebase/auth";
-import { isAdminEmail } from "@/lib/admin";
+import { ConfirmEmail } from "@/components/admin/confirm-email";
 import { DashboardShell } from "@/components/dashboard/shell";
 
 /**
  * Client-side admin guard (Firebase sessions live in IndexedDB, so SSR
  * can't see them). Force-refreshes the ID token so a freshly-stamped admin
- * claim shows up on the first visit, and falls back to the client allowlist
- * (the backend's /api/admin gate remains the real enforcement point).
+ * claim shows up on the first visit, and otherwise asks the backend, whose
+ * /api/admin gate remains the real enforcement point.
  */
 export default function AdminLayout({
   children,
@@ -22,6 +22,7 @@ export default function AdminLayout({
   const router = useRouter();
   const [state, setState] = useState<{
     checked: boolean;
+    confirmEmail?: boolean;
     user?: { id: string; email: string; admin?: boolean };
     profile?: Record<string, unknown> | null;
   }>({ checked: false });
@@ -48,12 +49,6 @@ export default function AdminLayout({
       } catch {
         admin = false;
       }
-      // Allowlist fallback covers the window before the backend has stamped
-      // the custom claim (first visit after sign-in).
-      if (!admin && !isAdminEmail(email)) {
-        router.replace("/dashboard");
-        return;
-      }
       let profileData: Record<string, unknown> | null = null;
       try {
         // Profile comes from the backend (/api/me) rather than a direct
@@ -68,6 +63,16 @@ export default function AdminLayout({
         profileData = null;
       }
       if (cancelled) return;
+      if (profileData?.confirm_email_for_admin === true) {
+        setState({ checked: true, confirmEmail: true });
+        return;
+      }
+      // is_admin covers the window before the backend has stamped the custom
+      // claim (first visit after sign-in).
+      if (!admin && profileData?.is_admin !== true) {
+        router.replace("/dashboard");
+        return;
+      }
       setState({
         checked: true,
         user: { id: user.uid, email, admin },
@@ -88,6 +93,8 @@ export default function AdminLayout({
     };
   }, [router]);
 
+  if (state.confirmEmail) return <ConfirmEmail />;
+
   if (!state.checked || !state.user) {
     return null;
   }
@@ -105,6 +112,7 @@ export default function AdminLayout({
             user.email?.split("@")[0] ??
             "Creator") as string,
         avatarUrl: (profile?.avatar_url as string | null) ?? null,
+        admin: true,
       }}
       profile={
         profile

@@ -1,31 +1,58 @@
 "use client";
 
-import { motion, useReducedMotion } from "framer-motion";
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
+import { cn } from "@/lib/utils";
+
+/**
+ * Fades its content in the first time it scrolls into view.
+ *
+ * The page arrives with everything visible. Only once this script runs does
+ * it hide what is still below the screen, so a slow or failed script, or
+ * motion turned off, never leaves a blank page.
+ */
 export function FadeIn({
   children,
   delay = 0,
   className,
-  y = 8,
 }: {
   children: ReactNode;
   delay?: number;
   className?: string;
-  y?: number;
 }) {
-  const reduce = useReducedMotion();
-  if (reduce) return <div className={className}>{children}</div>;
+  const ref = useRef<HTMLDivElement>(null);
+  const [phase, setPhase] = useState<"still" | "waiting" | "shown">("still");
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (el.getBoundingClientRect().top < window.innerHeight) return;
+    setPhase("waiting");
+    const io = new IntersectionObserver(
+      ([entry]) => {
+        // Also when a jump link has already carried the visitor past it.
+        if (!entry.isIntersecting && entry.boundingClientRect.top > 0) return;
+        setPhase("shown");
+        io.disconnect();
+      },
+      { rootMargin: "0px 0px -80px 0px" }
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
   return (
-    <motion.div
-      initial={{ opacity: 0, y }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, margin: "-80px" }}
-      transition={{ duration: 0.4, delay, ease: [0.22, 1, 0.36, 1] }}
-      className={className}
+    <div
+      ref={ref}
+      className={cn(
+        className,
+        phase === "waiting" && "translate-y-2 opacity-0",
+        phase === "shown" && "transition-[opacity,transform] duration-500"
+      )}
+      style={phase === "shown" && delay ? { transitionDelay: `${delay}s` } : undefined}
     >
       {children}
-    </motion.div>
+    </div>
   );
 }
 

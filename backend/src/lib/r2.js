@@ -77,9 +77,14 @@ export async function exists(key) {
 
 /** Object size in bytes, or null when the object does not exist. */
 export async function objectSize(key) {
+  return (await objectInfo(key))?.size ?? null;
+}
+
+/** Size and content type of an object, or null when it does not exist. */
+export async function objectInfo(key) {
   try {
     const res = await client.send(new HeadObjectCommand({ Bucket: env.r2Bucket, Key: key }));
-    return res.ContentLength ?? null;
+    return { size: res.ContentLength ?? 0, type: res.ContentType ?? null };
   } catch (err) {
     if (err?.$metadata?.httpStatusCode === 404 || err?.name === "NotFound") return null;
     throw err;
@@ -165,7 +170,9 @@ export async function presignPut(key, contentType, expiresIn = 3600) {
   return getSignedUrl(
     client,
     new PutObjectCommand({ Bucket: env.r2Bucket, Key: key, ContentType: contentType }),
-    { expiresIn }
+    // The SDK leaves Content-Type out of the signature unless told otherwise,
+    // which let a link for a PNG accept any other file type.
+    { expiresIn, signableHeaders: new Set(["content-type"]) }
   );
 }
 
