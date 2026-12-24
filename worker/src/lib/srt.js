@@ -4,11 +4,14 @@
  */
 
 function formatSrtTime(seconds) {
-  const total = Math.max(0, seconds);
+  // Whole milliseconds first: rounding them last can print ",1000", a line that
+  // parseSrt then drops.
+  const all = Math.round(Math.max(0, seconds) * 1000);
+  const total = Math.floor(all / 1000);
   const hrs = Math.floor(total / 3600);
   const mins = Math.floor((total % 3600) / 60);
-  const secs = Math.floor(total % 60);
-  const ms = Math.round((total - Math.floor(total)) * 1000);
+  const secs = total % 60;
+  const ms = all % 1000;
   const pad = (n, len = 2) => n.toString().padStart(len, "0");
   return `${pad(hrs)}:${pad(mins)}:${pad(secs)},${pad(ms, 3)}`;
 }
@@ -87,78 +90,115 @@ export function buildCaptionsForClip(transcriptJson, clipStart, clipEnd) {
   return { cues, srt: cuesToSrt(cues) };
 }
 
+/** Scripts written without spaces between words. */
+const NO_SPACES_RE = /[\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+const wordSegmenter = new Intl.Segmenter("th", { granularity: "word" });
+
+const matchKey = (s) => String(s ?? "").toLowerCase().replace(/[^\p{L}\p{M}\p{N}']/gu, "");
+
+/**
+ * Caption text → its words, each with the index of the transcript word it is
+ * (null when it isn't one). Looks at transcript[cursor...] up to `to` seconds.
+ * Where the script puts no spaces between words, the transcript's own words say
+ * where they end, and a dictionary does for the rest.
+ */
+export function matchWords(text, transcript, cursor = 0, to = Infinity) {
+  const out = [];
+  const find = (fits) => {
+    for (let k = cursor; k <= cursor + 4 && k < transcript.length && transcript[k].start < to; k++) {
+      if (transcript[k].key && fits(transcript[k].key)) {
+        cursor = k + 1;
+        return k;
+      }
+    }
+    return null;
+  };
+  for (const token of String(text ?? "").trim().split(/\s+/).filter(Boolean)) {
+    if (!NO_SPACES_RE.test(token)) {
+      const key = matchKey(token);
+      out.push({ text: token, hit: find((k) => k === key) });
+      continue;
+    }
+    let rest = token;
+    while (rest) {
+      const hit = find((k) => rest.toLowerCase().startsWith(k));
+      let size = hit == null ? 0 : transcript[hit].key.length;
+      if (hit == null) for (const part of wordSegmenter.segment(rest)) { size = part.segment.length; break; }
+      // Punctuation stays with the word before it.
+      while (size < rest.length && !matchKey(rest[size])) size++;
+      out.push({ text: rest.slice(0, size), hit });
+      rest = rest.slice(size);
+    }
+  }
+  return { words: out, cursor };
+}
+
+/**
+ * Matched words keep their spoken time; the others share the gap they sit in,
+ * by length. A word typed in where there is no gap takes part of the time of
+ * the word before it (or after, at the start), or it would never be drawn.
+ */
+function shareTimes(matches, cueStart, cueEnd) {
+  const timed = [];
+  let prevEnd = cueStart;
+  for (let i = 0; i < matches.length; i++) {
+    if (matches[i].start != null) {
+      timed.push(matches[i]);
+      prevEnd = matches[i].end;
+      continue;
+    }
+    let j = i;
+    while (j < matches.length && matches[j].start == null) j++;
+    const run = matches.slice(i, j);
+    let from = prevEnd;
+    let to = matches[j]?.start ?? cueEnd;
+    if (to - from < 0.08 * run.length) {
+      if (timed.length) {
+        run.unshift(timed.pop());
+        from = run[0].start;
+      } else if (j < matches.length) {
+        run.push(matches[j]);
+        to = matches[j++].end;
+      }
+    }
+    const chars = run.reduce((n, w) => n + w.text.length, 0) || 1;
+    const each = Math.max(0, to - from) / chars;
+    for (const w of run) {
+      timed.push({ text: w.text, start: from, end: from + w.text.length * each });
+      from += w.text.length * each;
+    }
+    prevEnd = Math.max(prevEnd, from);
+    i = j - 1;
+  }
+  return timed;
+}
+
 /**
  * Attach clip-local word timings to cues parsed from a manual SRT override.
  *
- * Transcript words are matched against the cue text sequentially (punctuation
- * and case insensitive); any word that can't be matched gets a proportional
- * slice of the cue based on character length. Every cue leaves with a
- * `words: [{text, start, end}]` array so renders can highlight the
- * currently-spoken word.
+ * Transcript words spoken during the cue are matched against its text in order
+ * (punctuation and case insensitive); see shareTimes for the rest. Every cue leaves
+ * with a `words: [{text, start, end}]` array so renders can highlight the
+ * currently-spoken word. Twin of timeCues in frontend/lib/word-cuts.ts.
  */
 export function attachWordTimings(cues, transcriptJson, clipStart, clipEnd) {
-  const norm = (s) =>
-    String(s ?? "")
-      .toLowerCase()
-      .replace(/[^a-z0-9']/g, "");
-
   const transcript = (transcriptJson?.words ?? [])
-    .map((w) => ({ text: String(w.word ?? ""), start: Number(w.start), end: Number(w.end) }))
-    .filter((w) => w.text && w.end > clipStart && w.start < clipEnd)
-    .map((w) => ({ ...w, key: norm(w.text) }));
+    .map((w) => ({ key: matchKey(w.word), start: Number(w.start), end: Number(w.end) }))
+    .filter((w) => w.key && w.end > w.start && w.end > clipStart && w.start < clipEnd);
   let cursor = 0;
 
   for (const cue of cues) {
-    const textWords = String(cue.text ?? "").trim().split(/\s+/).filter(Boolean);
-    const matches = [];
-    for (const raw of textWords) {
-      const key = norm(raw);
-      let hit = null;
-      if (key) {
-        for (let look = 0; look <= 4 && cursor + look < transcript.length; look++) {
-          if (transcript[cursor + look].key === key) {
-            hit = cursor + look;
-            break;
-          }
-        }
-      }
-      if (hit != null) {
-        matches.push({ text: raw, start: transcript[hit].start, end: transcript[hit].end });
-        cursor = hit + 1;
-      } else {
-        matches.push({ text: raw, start: null, end: null });
-      }
-    }
+    // A deleted or retyped caption leaves its words behind in the transcript.
+    while (cursor < transcript.length && transcript[cursor].end <= Number(cue.start) + clipStart) cursor++;
+    const found = matchWords(cue.text, transcript, cursor, Number(cue.end) + clipStart);
+    cursor = found.cursor;
+    const matches = found.words.map(({ text, hit }) => ({
+      text,
+      start: hit == null ? null : transcript[hit].start,
+      end: hit == null ? null : transcript[hit].end,
+    }));
 
-    // Unmatched words share the gap between their matched neighbours
-    // (proportionally by character length); matched words keep STT times.
-    const cueStartG = Number(cue.start) + clipStart;
-    const cueEndG = Number(cue.end) + clipStart;
-    const timed = [];
-    let prevEnd = cueStartG;
-    for (let i = 0; i < matches.length; i++) {
-      const m = matches[i];
-      if (m.start != null && m.end > m.start) {
-        timed.push({ text: m.text, start: m.start, end: m.end });
-        prevEnd = m.end;
-        continue;
-      }
-      let j = i;
-      while (j < matches.length && !(matches[j].start != null && matches[j].end > matches[j].start)) j++;
-      const nextStart = j < matches.length ? matches[j].start : cueEndG;
-      const run = matches.slice(i, j);
-      const totalChars = run.reduce((s, w) => s + w.text.length, 0) || 1;
-      const gap = Math.max(0, nextStart - prevEnd);
-      let t = prevEnd;
-      for (const w of run) {
-        const slice = (w.text.length / totalChars) * gap;
-        timed.push({ text: w.text, start: t, end: t + slice });
-        t += slice;
-      }
-      prevEnd = t;
-      i = j - 1;
-    }
-
+    const timed = shareTimes(matches, Number(cue.start) + clipStart, Number(cue.end) + clipStart);
     cue.words = timed
       .map((w) => ({
         text: w.text,
@@ -222,20 +262,29 @@ function segmentsRemovedSec(segments, winStart, winEnd) {
  * - sorts, resolves overlaps by clipping later segments,
  * - merges ranges separated by less than MERGE_GAP (sub-perceptual cuts),
  * - returns null when the list is unusable or cuts so little that rendering
- *   the contiguous window is indistinguishable (keeps old clips byte-stable).
+ *   the contiguous window is indistinguishable (keeps old clips byte-stable),
+ * - puts every edge on the renderer's frame grid, so captions timed against
+ *   these ranges can't drift from the video over many cuts.
+ *
+ * The defaults suit the AI's list. Cuts a person made pass EXACT_CUTS: one
+ * short word deleted in the editor has to go, and one short word left between
+ * two deleted ones has to stay.
  */
-export function sanitizeSegments(rawSegments, winStart, winEnd, { minTotalCut = 1.0, mergeGap = 0.5 } = {}) {
+export const EXACT_CUTS = { minTotalCut: 0.03, mergeGap: 0.01, minKept: 0.05 };
+const FRAME = 1 / 30; // buildSegmentCutFilter's grid
+
+export function sanitizeSegments(rawSegments, winStart, winEnd, { minTotalCut = 1.0, mergeGap = 0.5, minKept = 0.2 } = {}) {
   if (!Array.isArray(rawSegments) || rawSegments.length === 0) return null;
   if (!(Number.isFinite(winStart) && Number.isFinite(winEnd)) || winEnd - winStart < 3) return null;
 
   let ranges = rawSegments
     .map((s) => ({ start: Number(s?.start), end: Number(s?.end) }))
-    .filter((s) => Number.isFinite(s.start) && Number.isFinite(s.end) && s.end - s.start > 0.2)
+    .filter((s) => Number.isFinite(s.start) && Number.isFinite(s.end) && s.end - s.start > minKept)
     .map((s) => ({
       start: Math.min(winEnd, Math.max(winStart, s.start)),
       end: Math.min(winEnd, Math.max(winStart, s.end)),
     }))
-    .filter((s) => s.end - s.start > 0.2)
+    .filter((s) => s.end - s.start > minKept)
     .sort((a, b) => a.start - b.start);
 
   // Resolve overlaps / touching ranges by extending the earlier one.
@@ -253,7 +302,11 @@ export function sanitizeSegments(rawSegments, winStart, winEnd, { minTotalCut = 
   // only when almost nothing was removed, in which case skip the cutting.
   if (segmentsRemovedSec(ranges, winStart, winEnd) < minTotalCut) return null;
   if (ranges.reduce((s, r) => s + (r.end - r.start), 0) < 3) return null;
-  return ranges;
+  const origin = ranges[0].start;
+  const snap = (t) => origin + Math.round((t - origin) / FRAME) * FRAME;
+  return ranges
+    .map((r) => ({ start: snap(r.start), end: snap(r.end) }))
+    .filter((r) => r.end > r.start);
 }
 
 /**
@@ -274,18 +327,43 @@ function clipLocalToOutput(t, segments, clipStart) {
 }
 
 /**
+ * The cue without the words that were cut, or null when none are left. The rest
+ * of its text stays as typed, spacing and punctuation included. Twin of
+ * withoutCutWords in frontend/lib/word-cuts.ts.
+ */
+export function withoutCutWords(cue, isCut) {
+  const words = Array.isArray(cue.words) ? cue.words : [];
+  const kept = words.filter((w) => !isCut((Number(w.start) + Number(w.end)) / 2));
+  if (words.length === 0 || kept.length === words.length) return cue;
+  if (kept.length === 0) return null;
+  let text = "";
+  let at = 0;
+  for (const w of words) {
+    const i = cue.text.indexOf(w.text, at);
+    if (i < 0) return { ...cue, words: kept, text: kept.map((k) => k.text).join(" ") };
+    text += cue.text.slice(at, i);
+    if (kept.includes(w)) text += w.text;
+    at = i + w.text.length;
+  }
+  return { ...cue, words: kept, text: (text + cue.text.slice(at)).replace(/\s+/g, " ").trim() };
+}
+
+/**
  * Re-time caption cues (clip-local, built against the contiguous window) onto
  * the merged output timeline. Cues that fall entirely inside a removed gap are
- * dropped; cues that straddle a cut are clamped to the seam. Word timings are
- * remapped with the same rule (words inside the gap are dropped).
+ * dropped; cues that straddle a cut are clamped to the seam. A word goes when
+ * its middle was cut, from the timings and from the caption's text alike.
  */
 export function remapCuesToSegments(cues, segments, clipStart) {
   if (!Array.isArray(cues) || !Array.isArray(segments) || segments.length === 0) return cues ?? [];
   const out = [];
-  for (const cue of cues) {
+  const isCut = (t) => !segments.some((s) => t >= s.start - clipStart && t < s.end - clipStart);
+  for (const raw of cues) {
+    const cue = withoutCutWords(raw, isCut);
+    if (!cue) continue;
     const start = clipLocalToOutput(Number(cue.start), segments, clipStart);
     const end = clipLocalToOutput(Number(cue.end), segments, clipStart);
-    if (end - start < 0.15) continue; // entirely (or almost) inside a removed gap
+    if (end - start < (cue.words?.length ? 0.04 : 0.15)) continue; // entirely (or almost) inside a removed gap
 
     const words = Array.isArray(cue.words)
       ? cue.words
@@ -294,7 +372,7 @@ export function remapCuesToSegments(cues, segments, clipStart) {
             start: clipLocalToOutput(Number(w.start), segments, clipStart),
             end: clipLocalToOutput(Number(w.end), segments, clipStart),
           }))
-          .filter((w) => w.end - w.start > 0.02)
+          .filter((w) => w.end > w.start)
       : undefined;
 
     out.push({
