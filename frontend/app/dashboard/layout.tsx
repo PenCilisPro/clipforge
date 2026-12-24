@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { apiFetch } from "@/lib/api";
+import { keepAlertsAlive } from "@/lib/alerts";
 import { DashboardShell } from "@/components/dashboard/shell";
 import { SessionContext } from "@/components/dashboard/session-context";
 
@@ -85,6 +86,7 @@ export default function DashboardLayout({
       }
       setUser({ id: u.id, email: u.email ?? "", admin: u.admin });
       void loadProfile(u);
+      keepAlertsAlive(u.id).catch(() => {}); // tries again on the next visit
     })();
 
     const unsub = supabase.auth.onAuthStateChanged((u) => {

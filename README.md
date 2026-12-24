@@ -214,3 +214,4 @@ row uuids are reused as Firebase uids so every foreign key stays valid.
 9. ✅ Delayed BullMQ publish jobs — YouTube Shorts (resumable upload), IG Reels (container flow), FB Reels, TikTok (PULL_FROM_URL); token refresh
 10. ✅ Credit system — `credits_remaining`, 1 credit per started minute, gate on project creation (Firestore transaction replaces the old SQL function)
 11. ✅ Caption customization — Classic / Karaoke / Bold Pop presets, cloud-rendered caption styles with `#FF5D1C` highlight default
+12. ✅ Alerts — "your clips are ready" / "a video failed" as browser notifications (Web Push, no account or key needed: it signs with a key made from `ENCRYPTION_KEY`). On iPhone they need the site on the Home Screen; the native app can't receive any without a paid Apple Developer membership
