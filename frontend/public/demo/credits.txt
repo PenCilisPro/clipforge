@@ -1,0 +1,19 @@
+Demo project photos and videos
+
+These files may be used commercially under the licenses below.
+
+PHOTOS (resized and cropped)
+
+gaming.jpg
+  "Controller" by Ugur Akdemir, Unsplash, April 2017. CC0 1.0 (public domain).
+  https://commons.wikimedia.org/wiki/File:Controller_(Unsplash).jpg
+
+sports.jpg
+  "Soccer at night" by Abigail Keenan, Unsplash, May 2015. CC0 1.0 (public domain).
+  https://commons.wikimedia.org/wiki/File:Soccer_at_night_(Unsplash).jpg
+
+music.jpg
+  "Headphone Microphone Madrid" by WillSpirit SBLN, Unsplash, June 2016. CC0 1.0 (public domain).
+  https://commons.wikimedia.org/wiki/File:Headphone_Microphone_Madrid_(Unsplash).jpg
+
+CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/

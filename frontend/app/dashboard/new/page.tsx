@@ -164,7 +164,8 @@ function NewProjectForm() {
     const tabParam = searchParams.get("tab");
     if (tabParam === "upload" || tabParam === "url") setTab(tabParam);
     const urlParam = searchParams.get("url");
-    if (urlParam) setUrl(urlParam);
+    // The demo videos are files on this site, but the importer needs a full link.
+    if (urlParam) setUrl(urlParam.startsWith("/") ? window.location.origin + urlParam : urlParam);
     const titleParam = searchParams.get("title");
     if (titleParam) setTitle(titleParam);
     const modeParam = searchParams.get("mode");
