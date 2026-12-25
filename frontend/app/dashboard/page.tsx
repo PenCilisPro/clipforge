@@ -22,10 +22,8 @@ import {
   Gamepad2,
   Languages,
   Link2,
-  Music4,
   Scan,
   Sparkles,
-  Trophy,
   Upload,
   Wand2,
   X,
@@ -45,27 +43,35 @@ import type { Project } from "@/lib/types";
 
 const PROMO_KEY = "cf-promo-dismissed";
 
-/** Well-known Creative Commons sample videos (downloads cost no credits). */
+/**
+ * Sample videos people can try. Each is Creative Commons Attribution on
+ * YouTube, posted by the person or label that made it. YouTube links work with
+ * both downloaders. Sources and licenses are in public/demo/credits.txt: keep
+ * it in step with this list.
+ */
 const DEMO_PROJECTS = [
   {
     label: "Gaming stream highlights",
-    icon: Gamepad2,
-    url: "https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
+    image: "/demo/gaming.jpg",
+    url: "https://www.youtube.com/watch?v=KA1lIiAhn1U",
     title: "Demo: Gaming stream",
   },
   {
     label: "Sports commentary",
-    icon: Trophy,
-    url: "https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoyrides.mp4",
+    image: "/demo/sports.jpg",
+    url: "https://www.youtube.com/watch?v=aouAbHMahgw",
     title: "Demo: Sports commentary",
   },
   {
     label: "Music interview",
-    icon: Music4,
-    url: "https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4",
+    image: "/demo/music.jpg",
+    url: "https://www.youtube.com/watch?v=FaobPBaMhfw",
     title: "Demo: Music interview",
   },
 ];
+
+const demoHref = (demo: (typeof DEMO_PROJECTS)[number]) =>
+  `/dashboard/new?url=${encodeURIComponent(demo.url)}&title=${encodeURIComponent(demo.title)}`;
 
 type ToolChip = {
   label: string;
@@ -443,7 +449,7 @@ export default function DashboardHome() {
                 <Upload className="h-4 w-4" /> Upload a file
               </Link>
               <Link
-                href={`/dashboard/new?url=${encodeURIComponent(DEMO_PROJECTS[0].url)}&title=${encodeURIComponent(DEMO_PROJECTS[0].title)}`}
+                href={demoHref(DEMO_PROJECTS[0])}
                 className="inline-flex items-center gap-1.5 transition-colors hover:text-primary-600 dark:hover:text-primary-400"
               >
                 <Sparkles className="h-4 w-4" /> Try a sample project
@@ -525,14 +531,27 @@ export default function DashboardHome() {
               {DEMO_PROJECTS.map((demo) => (
                 <Link
                   key={demo.title}
-                  href={`/dashboard/new?url=${encodeURIComponent(demo.url)}&title=${encodeURIComponent(demo.title)}`}
+                  href={demoHref(demo)}
                   className="group overflow-hidden rounded-xl border transition-colors hover:border-primary-500/60"
                 >
-                  <div className="flex h-28 flex-col justify-between bg-muted/60 p-3">
-                    <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-background text-muted-foreground transition-colors group-hover:text-primary-500">
-                      <demo.icon className="h-5 w-5" />
-                    </span>
-                    <p className="text-sm font-semibold">{demo.label}</p>
+                  <div className="relative h-36 overflow-hidden bg-muted sm:aspect-video sm:h-auto">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={demo.image}
+                      alt=""
+                      width={800}
+                      height={450}
+                      loading="lazy"
+                      decoding="async"
+                      className="h-full w-full object-cover transition-transform duration-300 motion-safe:group-hover:scale-105"
+                    />
+                    <div
+                      aria-hidden
+                      className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent"
+                    />
+                    <p className="absolute inset-x-3 bottom-2.5 text-sm font-semibold text-white">
+                      {demo.label}
+                    </p>
                   </div>
                   <div className="flex items-center justify-between px-3 py-2 text-xs text-muted-foreground">
                     Use as starting point
@@ -541,6 +560,14 @@ export default function DashboardHome() {
                 </Link>
               ))}
             </div>
+            <a
+              href="/demo/credits.txt"
+              target="_blank"
+              rel="noreferrer"
+              className="mt-2 inline-block text-xs text-muted-foreground hover:underline"
+            >
+              Photo and video credits
+            </a>
           </section>
         </Reveal>
       )}
