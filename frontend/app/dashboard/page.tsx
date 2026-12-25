@@ -44,33 +44,34 @@ import type { Project } from "@/lib/types";
 const PROMO_KEY = "cf-promo-dismissed";
 
 /**
- * Sample videos people can try. The photos and videos live in public/demo, so
- * no other site can take them down; sources and licenses are in
- * public/demo/credits.txt.
+ * Sample videos people can try. Each is Creative Commons Attribution on
+ * YouTube, posted by the person or label that made it. YouTube links work with
+ * both downloaders. Sources and licenses are in public/demo/credits.txt: keep
+ * it in step with this list.
  */
 const DEMO_PROJECTS = [
   {
     label: "Gaming stream highlights",
     image: "/demo/gaming.jpg",
-    video: "/demo/gaming.mp4",
+    url: "https://www.youtube.com/watch?v=KA1lIiAhn1U",
     title: "Demo: Gaming stream",
   },
   {
     label: "Sports commentary",
     image: "/demo/sports.jpg",
-    video: "/demo/sports.mp4",
+    url: "https://www.youtube.com/watch?v=aouAbHMahgw",
     title: "Demo: Sports commentary",
   },
   {
     label: "Music interview",
     image: "/demo/music.jpg",
-    video: "/demo/music.mp4",
+    url: "https://www.youtube.com/watch?v=FaobPBaMhfw",
     title: "Demo: Music interview",
   },
 ];
 
 const demoHref = (demo: (typeof DEMO_PROJECTS)[number]) =>
-  `/dashboard/new?url=${encodeURIComponent(demo.video)}&title=${encodeURIComponent(demo.title)}`;
+  `/dashboard/new?url=${encodeURIComponent(demo.url)}&title=${encodeURIComponent(demo.title)}`;
 
 type ToolChip = {
   label: string;
